@@ -589,6 +589,7 @@ function wire() {
   $('#tdAdd').onclick = () => newTrain(0);
   $('#tdClear').onclick = () => { clearTrains(); v3d?.setCab(null); $('#trainMsg').className = 'hidden'; renderDock(); draw(); };
   $('#tdAuto').onchange = (e) => { sim.autoThrow = e.target.checked; };
+  $('#tdExplore').onchange = (e) => { sim.explore = e.target.checked; if (sim.explore) { sim.autoThrow = true; $('#tdAuto').checked = true; } };
   $('#tdSidings').onclick = showSidings;
   renderDock();
   requestAnimationFrame(simLoop);
