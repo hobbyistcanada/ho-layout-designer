@@ -8,6 +8,8 @@ A free, browser-based planner for **HO scale (1:87.1)** model railroad layouts. 
 
 ![Test run with two trains and live signals](docs/screenshot-trains.png)
 
+![3D view at night](docs/screenshot-3d-night.png)
+
 ## Features
 
 | Area | What you can do |
@@ -23,6 +25,7 @@ A free, browser-based planner for **HO scale (1:87.1)** model railroad layouts. 
 | **Realism checks** | Physics and civil-engineering rules of thumb: the tallest car must clear the **underside** of the deck or bridge above (car height + deck thickness), **effective grade** on curves (grade + 32/R curve drag, John Allen's rule), **vertical kinks** where the grade changes abruptly, **S-curves** without a car-length straight, parallel tracks closer than 2" (sideswipe), buildings / trees / portals / bridge abutments and trestle bents **fouling the track**, track running through water, floating buildings, tunnel mouths without portals and raised track with no room for supports. |
 | **Design checks** | Flags curves under your minimum radius, grades over your maximum, **too little vertical clearance** where levels cross, tracks overlapping at the same height, track running off the benchwork, open ends, and turnouts without an address. Click an issue to jump to it. |
 | **3D view** | Three.js scene with benchwork, ballast, ties, rails, sub-roadbed and **piers under raised track**, scenery and signals (lit by aspect). Orbit, top view, **night mode** (street lights glow), **test trains** that follow connections and turnout settings and **stop or derail where a real train would** (hits a low deck or structure, runs off an open end or a misaligned joint, runs through a turnout set against it, S-curve, vertical kink, curve too tight, stalls on a steep curved grade, drives into water) with a message and a marker, and a **cab ride** camera for any train, in which turnouts show which way they are set. Raised track stands on posts that never land on a lower track (two-post bents beside the track where needed, as on a real helix). Hills and mountains get **railway earthworks automatically**: tunnels are found along each run of track (daylight gaps under 16" are bored through, stubs under 10" opened out), a **portal** is placed at every mouth, rock is kept over every bore, cuttings with 63° rock sides stop at the portal face, and hillside track sits on an embankment instead of plywood. |
+| **3D graphics** | Textured grass, ballast, weathered ties, steel rails, rock faces and wood, a sky with soft reflections, rippling water, windows and doors on buildings, detailed diesels, boxcars, hoppers, tank cars, coaches and cabooses, and leafy or tiered trees. **Night mode** lights up windows, street lamps, signals and train headlights with a glow. A quality switch (*Auto* picks *Low* on phones) keeps it smooth everywhere. |
 | **Test runs** | Open **🚂 Trains** in the 2D plan or the 3D view and add as many trains as you like: freight, passenger (85 ft coaches), local, light engine or a long 2-loco freight. Each has a **throttle in scale mph**, **forward / reverse** and an emergency stop, and speeds up and slows down with momentum. Trains stop by themselves (automatic train stop) at **red signals**, bumpers, the end of the track, turnouts set against them and **trains ahead**; "auto-throw turnouts" lines trailing turnouts for them. **Signals change live** with block occupancy (red when the block to the next signal is occupied or a turnout in it is against you, yellow when the next one is red). Derailments and collisions are marked where they happen, with *Show on plan* and *Re-rail & back up*. Ride in the cab of any train in 3D. |
 | **Siding lengths** | A table of every run between turnouts and every spur, with its usable length and how many 50 ft cars fit behind a locomotive (CSV export). |
 | **Reverse loops** | Finds track that turns trains back on themselves (balloon loops, wyes, crossovers back to the same line), which shorts the rails, and says where to add a reversing section. Insulated gaps in both rails on the loop turn the warning into a wiring note. |
@@ -101,7 +104,8 @@ js/trains.js        test-run simulator: consists, throttle & momentum, reverse, 
 js/main.js          panels, properties, files, keyboard, sample gallery
 js/samples.js       generated sample layouts (figure 8, spiral loop, helix)
 js/realism.js       physics / clearance / structure rules, support posts, terrain cuttings, train movement
-vendor/three/       three.js r170 + OrbitControls (bundled so the app needs no CDN)
+vendor/three/       three.js r170 + OrbitControls, bloom post-processing, RoomEnvironment (bundled: no CDN)
+js/look3d.js        3D look: quality levels, procedural textures (no image files), sky
 examples/           sample project files
 tests/              sample checks (Node) and a browser smoke test (Playwright)
 tools/              export-samples.mjs regenerates examples/*.json
