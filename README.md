@@ -128,6 +128,7 @@ node tests/nscale.test.mjs         # N: Kato/Atlas geometry, 1:160 prototype siz
 node tests/laying.test.mjs         # laying track on grades: auto-follow, easing, joints, snapping
 node tests/trains.test.mjs         # test runs: momentum, reverse, bumpers, trains ahead, live signals, sidings
 node tests/reverseloop.test.mjs    # a balloon loop is flagged; rail gaps turn it into a wiring note
+node tests/version.test.mjs        # every app file shares one ?v= release number (no stale cache mixes)
 python3 tests/browser.test.py      # serves the app, loads each sample in Chrome (2D, 3D, trains), then an N layout (New → N, Kato oval, 3D train), then a phone: drawers, pinch, double-tap
 ```
 

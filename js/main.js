@@ -50,16 +50,17 @@ function renderTrackList() {
   listedScale = SCALE.id;
   const tl = $('#trackList');
   tl.innerHTML = '';
+  const other = SCALE.id === 'N' ? 'HO' : 'N';
   tl.append(h('div', { class: 'hint scaleHint' }, SCALE.id === 'N'
-    ? 'N scale 1:160 · 9 mm gauge. Kato Unitrack sizes, Atlas curves and code 55 #5/#7/#10 turnouts. Use New to start an HO layout.'
-    : 'HO scale 1:87.1 · 16.5 mm gauge. Use New to start an N scale layout.'));
+    ? 'N scale 1:160 · 9 mm gauge. Kato Unitrack sizes, Atlas curves and code 55 #5/#7/#10 turnouts.'
+    : 'HO scale 1:87.1 · 16.5 mm gauge.',
+  h('button', { class: 'scaleSwitch', 'data-switch': other, onclick: () => askScale(other) }, `Switch to ${other} scale`)));
   let group = '';
   for (const t of trackFor()) {
     if (t.group !== group) { group = t.group; tl.append(h('h4', {}, group)); }
     tl.append(h('button', { class: 'item', title: 'Add ' + t.name, onclick: () => placeTrack(t.id) }, thumb(t), t.name));
   }
-  const tag = $('#scaleTag');
-  if (tag) { tag.textContent = SCALE.id; tag.title = SCALE.id === 'N' ? 'N scale (1:160, 9 mm gauge)' : 'HO scale (1:87.1, 16.5 mm gauge)'; }
+  $$('#scaleSeg button').forEach((b) => b.classList.toggle('on', b.dataset.scale === SCALE.id));
 }
 
 function buildCatalogs() {
@@ -498,6 +499,7 @@ function wire() {
   $('#units').onchange = (e) => { begin(); state.project.units = e.target.value; changed(); };
   $('#bUndo').onclick = doUndo; $('#bRedo').onclick = doRedo;
   $('#bNew').onclick = showNew;
+  $$('#scaleSeg button').forEach((b) => (b.onclick = () => askScale(b.dataset.scale)));
   $('#bDemo').onclick = showSamples;
   $('#bOpen').onclick = () => $('#fileIn').click();
   $('#fileIn').onchange = async (e) => {
@@ -614,6 +616,20 @@ function selectMode(m) {
 function throwSelected() {
   for (const id of state.selection) { const it = findItem(id); if (itemType(id) === 'piece') toggleTurnout(it); }
 }
+// Scale switch (header HO | N, or the button above the parts list). Track parts belong to one
+// scale, so switching starts a new layout; an empty plan switches at once, otherwise ask first.
+function askScale(id) {
+  if (id === SCALE.id) return;
+  const P = state.project, empty = !P.pieces.length && !P.scenery.length && !P.devices.length;
+  const go = () => { $('#modal').classList.add('hidden'); resetProject(id); fitView(); status(`${id} scale: ${id === 'N' ? '1:160, 9 mm gauge' : '1:87.1, 16.5 mm gauge'}`); };
+  if (empty) return go();
+  modal(`Switch to ${id} scale?`, h('div', {},
+    h('div', { class: 'hint' }, `Track parts are made for one scale, so switching starts a new, empty ${id} layout. Your current plan stays in Undo – or press Save first to keep it as a file.`),
+    h('div', { class: 'scalePicks' },
+      h('button', { class: 'scalePick', 'data-scale': id, onclick: go }, h('b', {}, `Start a new ${id} layout`), h('span', {}, id === 'N' ? '1:160 · Kato, Atlas and code 55 track' : '1:87.1 · sectional, #4/#6 and flex track')),
+      h('button', { class: 'scalePick', onclick: () => $('#modal').classList.add('hidden') }, h('b', {}, `Keep this ${SCALE.id} layout`), h('span', {}, 'Nothing changes')))));
+}
+
 // New project: pick the scale. Track parts, trains, building sizes and the rules follow it.
 function showNew() {
   const pick = (id) => { $('#modal').classList.add('hidden'); resetProject(id); fitView(); };
