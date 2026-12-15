@@ -8,25 +8,30 @@
 import { state, getCache } from './model.js';
 import { poseAt, toWorld } from './geometry.js';
 import { moveTrain, TURNOUT_KINDS } from './realism.js';
+import { onScale } from './catalog.js';
 
-// 1 scale mph = 17.6 in/s on the prototype = 17.6 / 87.1 in/s in HO
-export const MPH = 17.6 / 87.1;
+// 1 scale mph = 17.6 in/s on the prototype = 17.6 / 87.1 in/s in HO (17.6 / 160 in N).
+// Distances below are HO inches and shrink with the scale (SCALE.f), so a train brakes and
+// accelerates the same in scale feet whatever the scale.
+export let MPH = 17.6 / 87.1;
 export const MAX_MPH = 80;
-const ACCEL = 1.2; // in/s² of model speed (≈ 6 scale mph per second): heavy-train momentum
-const BRAKE = 2.4; // in/s² service braking
-const STOP_GAP = 0.8; // stop this far short of a red signal, bumper or train ahead
-const COUPLER_GAP = 0.3; // ~2 ft between car bodies
+let ACCEL = 1.2; // in/s² of model speed (≈ 6 scale mph per second): heavy-train momentum
+let BRAKE = 2.4; // in/s² service braking
+let STOP_GAP = 0.8; // stop this far short of a red signal, bumper or train ahead
+let COUPLER_GAP = 0.3; // ~2 ft between car bodies
+let F = 1; // size of the scale relative to HO
+let CLEAR_PT = 1.5; // turnout clearance point, in from the points
 const APPROACH_MPH = 30; // speed limit after passing a yellow signal
 
-// HO-scale rolling stock (length in inches at 1:87.1)
+// Rolling stock. len is model inches in the open project's scale; ho is the HO length (1:87.1).
 export const VEHICLES = {
-  loco: { name: 'Diesel locomotive (56 ft)', len: 7.7 },
-  box: { name: 'Boxcar (50 ft)', len: 6.9 },
-  hopper: { name: 'Covered hopper (50 ft)', len: 6.9 },
-  tank: { name: 'Tank car (45 ft)', len: 6.2 },
-  flat: { name: 'Flatcar (50 ft)', len: 6.9 },
-  coach: { name: 'Passenger coach (85 ft)', len: 11.7 },
-  caboose: { name: 'Caboose (36 ft)', len: 5.0 },
+  loco: { name: 'Diesel locomotive (56 ft)', len: 7.7, ho: 7.7 },
+  box: { name: 'Boxcar (50 ft)', len: 6.9, ho: 6.9 },
+  hopper: { name: 'Covered hopper (50 ft)', len: 6.9, ho: 6.9 },
+  tank: { name: 'Tank car (45 ft)', len: 6.2, ho: 6.2 },
+  flat: { name: 'Flatcar (50 ft)', len: 6.9, ho: 6.9 },
+  coach: { name: 'Passenger coach (85 ft)', len: 11.7, ho: 11.7 },
+  caboose: { name: 'Caboose (36 ft)', len: 5.0, ho: 5.0 },
 };
 export const CONSISTS = [
   { id: 'freight', name: 'Freight: loco + 5 cars + caboose', v: ['loco', 'box', 'hopper', 'tank', 'box', 'flat', 'caboose'] },
@@ -38,6 +43,13 @@ export const CONSISTS = [
 const COLORS = ['#c8102e', '#2b6cb0', '#2f855a', '#b7791f', '#6b46c1', '#c05621', '#2c7a7b'];
 
 export const sim = { trains: [], autoThrow: false, aspects: new Map(), redBy: new Map(), changedTurnouts: false, nextId: 1, aspectClock: 0 };
+
+onScale((S) => {
+  const f = (F = S.f);
+  for (const v of Object.values(VEHICLES)) v.len = +(v.ho * f).toFixed(3);
+  MPH = 17.6 / S.scale;
+  ACCEL = 1.2 * f; BRAKE = 2.4 * f; STOP_GAP = 0.8 * f; COUPLER_GAP = 0.3 * f; CLEAR_PT = 1.5 * f;
+});
 
 export const consistLength = (v) => v.reduce((t, k) => t + VEHICLES[k].len, 0) + COUPLER_GAP * Math.max(0, v.length - 1);
 export const scaleMph = (ips) => ips / MPH;
@@ -167,10 +179,10 @@ function occupiedAt(occ, id, route, d) {
   let w = null;
   for (const o of occ) {
     if (o.id !== id) continue;
-    if (o.route === route) { if (Math.abs(o.d - d) < 0.6) return o.train; continue; }
+    if (o.route === route) { if (Math.abs(o.d - d) < 0.6 * F) return o.train; continue; }
     // other route of a turnout or crossing: conflicts where the routes meet
     w = w || trackPose(id, route, d);
-    if (w && Math.hypot(o.x - w.x, o.y - w.y) < 1.2) return o.train;
+    if (w && Math.hypot(o.x - w.x, o.y - w.y) < 1.2 * F) return o.train;
   }
   return null;
 }
@@ -382,7 +394,7 @@ export function sidings() {
       if (seen.has(key)) return;
       seen.add(key);
       // trains can't go past the fouling points at the turnout ends
-      const usable = Math.max(0, len - 1.5 - (endKind === 'turnout' ? 1.5 : 0.5));
+      const usable = Math.max(0, len - CLEAR_PT - (endKind === 'turnout' ? CLEAR_PT : CLEAR_PT / 3));
       const cars = Math.max(0, Math.floor((usable - VEHICLES.loco.len + COUPLER_GAP) / (VEHICLES.box.len + COUPLER_GAP)));
       const nm = (pc) => pc.props?.name || pc.id;
       out.push({ from: nm(c.pc), to: endKind === 'turnout' ? nm(endPc) : 'bumper', type: endKind === 'bumper' ? 'Spur' : 'Between turnouts', length: len, usable, cars, pieces: path });

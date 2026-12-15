@@ -1,5 +1,5 @@
 // App wiring: panels, properties, levels, checks, files, keyboard.
-import { TRACK, TRACK_BY_ID, DEVICES, DEVICE_BY_ID, SCENERY, BOARD_PRESETS, buildGeometry } from './catalog.js';
+import { TRACK_BY_ID, DEVICES, DEVICE_BY_ID, SCENERY, BOARD_PRESETS, buildGeometry, SCALE, trackFor } from './catalog.js';
 import { state, emit, begin, changed, commit, doUndo, doRedo, addPiece, flipLast, deleteSelection, findItem, itemType, loadAutosave, loadProject, newProject, resetProject, getCache, alignTo, invalidate, advanceTarget } from './model.js';
 import { ed, initEditor, draw, fitView, setMode, rotateSelection, toggleTurnout, centerOn, fmt, exportPNG } from './editor2d.js';
 import { runChecks, billOfMaterials, controlSchedule, toCSV } from './checks.js';
@@ -43,13 +43,27 @@ function thumb(cat) {
   return c;
 }
 
-function buildCatalogs() {
+// Track parts for the open project's scale (HO or N); rebuilt when the scale changes
+let listedScale = '';
+function renderTrackList() {
+  if (listedScale === SCALE.id) return;
+  listedScale = SCALE.id;
   const tl = $('#trackList');
+  tl.innerHTML = '';
+  tl.append(h('div', { class: 'hint scaleHint' }, SCALE.id === 'N'
+    ? 'N scale 1:160 · 9 mm gauge. Kato Unitrack sizes, Atlas curves and code 55 #5/#7/#10 turnouts. Use New to start an HO layout.'
+    : 'HO scale 1:87.1 · 16.5 mm gauge. Use New to start an N scale layout.'));
   let group = '';
-  for (const t of TRACK) {
+  for (const t of trackFor()) {
     if (t.group !== group) { group = t.group; tl.append(h('h4', {}, group)); }
     tl.append(h('button', { class: 'item', title: 'Add ' + t.name, onclick: () => placeTrack(t.id) }, thumb(t), t.name));
   }
+  const tag = $('#scaleTag');
+  if (tag) { tag.textContent = SCALE.id; tag.title = SCALE.id === 'N' ? 'N scale (1:160, 9 mm gauge)' : 'HO scale (1:87.1, 16.5 mm gauge)'; }
+}
+
+function buildCatalogs() {
+  renderTrackList();
   const dl = $('#deviceList');
   for (const d of DEVICES) dl.append(h('button', { class: 'item', 'data-place': 'device:' + d.id, onclick: () => startPlace('device', d.id) }, h('span', { class: 'dot', style: `background:${d.color}` }, d.icon), d.name));
   const sl = $('#sceneryList');
@@ -184,7 +198,7 @@ function renderProps() {
     el.append(field('Base height (in)', it.base || 0, (v) => (it.base = v), { type: 'number' }));
     el.append(field('Colour', it.color, (v) => (it.color = v), { type: 'color' }));
     if (it.shape === 'box') el.append(field('Roof', it.roof, (v) => (it.roof = v), { options: [['flat', 'Flat'], ['gable', 'Gable']] }));
-    el.append(h('div', { class: 'hint' }, `Real size ≈ ${(it.w * 87.1 / 12).toFixed(0)} × ${(it.d * 87.1 / 12).toFixed(0)} ft footprint, ${(it.h * 87.1 / 12).toFixed(0)} ft tall`));
+    el.append(h('div', { class: 'hint' }, `Real size at ${SCALE.id} 1:${SCALE.scale} ≈ ${(it.w * SCALE.scale / 12).toFixed(0)} × ${(it.d * SCALE.scale / 12).toFixed(0)} ft footprint, ${(it.h * SCALE.scale / 12).toFixed(0)} ft tall`));
   }
 }
 
@@ -218,11 +232,12 @@ function renderRules() {
   el.append(field('Max. grade (%)', S.maxGrade, (v) => (S.maxGrade = v), { type: 'number', step: 0.25 }));
   el.append(field('Rail-to-rail clearance (in)', S.clearance, (v) => (S.clearance = v), { type: 'number', step: 0.25 }));
   el.append(field('Max. effective grade (%)', S.maxEffGrade ?? 3, (v) => (S.maxEffGrade = v), { type: 'number', step: 0.25 }));
-  el.append(field('Tallest car above rail (in)', S.carHeight ?? 3, (v) => (S.carHeight = v), { type: 'number', step: 0.125 }));
-  el.append(field('Upper deck thickness (in)', S.deckThickness ?? 0.5, (v) => (S.deckThickness = v), { type: 'number', step: 0.125 }));
-  el.append(field('Longest car (in)', S.carLength ?? 8, (v) => (S.carLength = v), { type: 'number', step: 0.5 }));
+  el.append(field('Tallest car above rail (in)', S.carHeight ?? (SCALE.id === 'N' ? 1.65 : 3), (v) => (S.carHeight = v), { type: 'number', step: 0.125 }));
+  el.append(field('Upper deck thickness (in)', S.deckThickness ?? (SCALE.id === 'N' ? 0.4 : 0.5), (v) => (S.deckThickness = v), { type: 'number', step: 0.125 }));
+  el.append(field('Longest car (in)', S.carLength ?? (SCALE.id === 'N' ? 4.4 : 8), (v) => (S.carLength = v), { type: 'number', step: 0.5 }));
   el.append(field('Grid (in)', S.grid, (v) => (S.grid = v), { type: 'number', step: 0.25 }));
-  el.append(h('div', { class: 'hint' }, 'Typical HO: 18" min radius for short equipment (22–24"+ for long cars), 2–2.5% max grade. Curves add about 32/R % of drag, so keep grade + 32/R under ~3%. Overhead: the tallest car (3" classic, ~3.25" modern hi-cubes, ~4" double stacks) must clear the underside of the deck above. S-curves need a straight one car long between curves under 30" radius. Ease grade changes over 1½ car lengths or more.'));
+  if (SCALE.id === 'N') el.append(h('div', { class: 'hint' }, 'Typical N (1:160): 9¾" min radius for short equipment (11"+ for 85 ft cars and big diesels, 15"+ for long passenger trains), 2–2.5% max grade. Curves add about 32/R % of drag. Overhead: NMRA N clearance is 1-21/32" (~1.65") above the rail; allow ~2" rail to rail plus the deck. Track centres 1¼" (Kato double track 33 mm). S-curves need a straight one car long between curves under 16" radius.'));
+  else el.append(h('div', { class: 'hint' }, 'Typical HO: 18" min radius for short equipment (22–24"+ for long cars), 2–2.5% max grade. Curves add about 32/R % of drag, so keep grade + 32/R under ~3%. Overhead: the tallest car (3" classic, ~3.25" modern hi-cubes, ~4" double stacks) must clear the underside of the deck above. S-curves need a straight one car long between curves under 30" radius. Ease grade changes over 1½ car lengths or more.'));
 }
 
 // ---------------- checks ----------------
@@ -401,7 +416,7 @@ function showDownloads() {
       h('label', { class: 'chk', title: selTrack.size ? '' : 'Select some track on the plan first' }, onlySel, ` selected track only${selTrack.size ? ` (${selTrack.size})` : ''}`), pages,
       btn('🖨 Print templates', () => { const t = templatePages(paperPref, onlySel.checked ? selTrack : null); if (t && t.pages > 60 && !confirmSafe(`That is ${t.pages} sheets. Print them all?`)) return; $('#modal').classList.add('hidden'); printTemplates(paperPref, onlySel.checked ? selTrack : null); })),
     h('h4', {}, '3D model'),
-    row('3D model (.glb)', 'The whole layout in 3D at true HO size, with colours and textures. Opens in Blender, SketchUp, Windows 3D Viewer, or on a web page.', btn('⬇ .glb', async () => { const m = await ensure3D(); if (!m) throw new Error('3D is not available in this browser'); blobDl(await exportGLB(m, m.THREE), slug() + '.glb'); })),
+    row('3D model (.glb)', 'The whole layout in 3D at true model size, with colours and textures. Opens in Blender, SketchUp, Windows 3D Viewer, or on a web page.', btn('⬇ .glb', async () => { const m = await ensure3D(); if (!m) throw new Error('3D is not available in this browser'); blobDl(await exportGLB(m, m.THREE), slug() + '.glb'); })),
     row('3D print file (.stl)', selScen.size ? `The ${selScen.size} selected building${selScen.size > 1 ? 's / scenery items' : ' / scenery item'} in millimetres, ready for your slicer.` : 'Tip: select a building (or a mountain) first to export just that, ready for your slicer. With nothing selected you get the whole layout in millimetres.', btn('⬇ .stl', async () => { const m = await ensure3D(); if (!m) throw new Error('3D is not available in this browser'); blobDl(await exportSTL(m, m.THREE, selScen), slug() + (selScen.size ? '-scenery' : '') + '.stl'); })),
     h('h4', {}, 'Project & lists'),
     row('Project file (.json)', 'Open it again later with Open…, or keep it on GitHub.', btn('⬇ .json', () => download({ text: JSON.stringify(P, null, 2), filename: slug() + '.json', mime: 'application/json' }))),
@@ -461,6 +476,7 @@ state.listeners.add((what) => {
   $('#projName').value = state.project.name;
   $('#units').value = state.project.units;
   renderProps();
+  renderTrackList();
   if (what === 'all' || what === 'levels') renderLevels();
   if (what === 'all') renderRules();
   renderBoardInfo();
@@ -481,7 +497,7 @@ function wire() {
   $('#projName').onchange = (e) => { begin(); state.project.name = e.target.value; changed('name'); };
   $('#units').onchange = (e) => { begin(); state.project.units = e.target.value; changed(); };
   $('#bUndo').onclick = doUndo; $('#bRedo').onclick = doRedo;
-  $('#bNew').onclick = () => { if (confirmSafe('Start a new project? (Current work stays in undo history)')) { resetProject(); fitView(); } };
+  $('#bNew').onclick = showNew;
   $('#bDemo').onclick = showSamples;
   $('#bOpen').onclick = () => $('#fileIn').click();
   $('#fileIn').onchange = async (e) => {
@@ -598,6 +614,18 @@ function selectMode(m) {
 function throwSelected() {
   for (const id of state.selection) { const it = findItem(id); if (itemType(id) === 'piece') toggleTurnout(it); }
 }
+// New project: pick the scale. Track parts, trains, building sizes and the rules follow it.
+function showNew() {
+  const pick = (id) => { $('#modal').classList.add('hidden'); resetProject(id); fitView(); };
+  const opt = (id, title, lines) => h('button', { class: 'scalePick', 'data-scale': id, onclick: () => pick(id) }, h('b', {}, title), ...lines.map((l) => h('span', {}, l)));
+  modal('New layout', h('div', {},
+    h('div', { class: 'hint' }, 'Starting a new layout replaces the current plan (Undo brings it back). Pick a scale:'),
+    h('div', { class: 'scalePicks' },
+      opt('HO', 'HO scale · 1:87.1', ['16.5 mm (0.65") gauge', 'Sectional, #4/#6 and flex track', '18" min radius, 3" car height']),
+      opt('N', 'N scale · 1:160', ['9 mm (0.354") gauge', 'Kato Unitrack, Atlas and code 55 #5/#7/#10', '9¾" min radius, 1.65" car height']),
+    )));
+}
+
 function confirmSafe(msg) { try { return window.confirm(msg); } catch (e) { return true; } }
 
 // ---------------- sample gallery ----------------

@@ -8,15 +8,16 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { detail, waterNormal, skyTexture, boxUV, jitter, resolveQuality, qualitySetting, setQualitySetting } from './look3d.js';
 import { state, getCache, routeSampleWorld } from './model.js';
-import { HO } from './catalog.js';
+import { SCALE } from './catalog.js';
 import { DEG, sampleRoute, toWorld, pointInPoly } from './geometry.js';
 import { devicePose } from './editor2d.js';
 import { supports, onTerrain, seated, groundAt, hillHeightFn, portalOpening, trestleBents, trestleSpread, autoPortals, TURNOUT_KINDS } from './realism.js';
 import { sim, vehiclePoses, cabPose, liveAspect, VEHICLES } from './trains.js';
 
-// Heights above the subroadbed (inches): ballast/roadbed to 0.18, ties on top, code 83 rail
-const TIE_TOP = 0.18 + HO.tieDepth;
-export const RAIL_TOP = TIE_TOP + HO.rail;
+// Heights above the subroadbed (inches): ballast/roadbed (0.18" HO, 0.12" N), ties on top, rail.
+// Trains, signals and other small parts are modelled in HO inches and drawn SCALE.f times as big.
+const tieTop = () => SCALE.bed + SCALE.tieDepth;
+export const railTop = () => tieTop() + SCALE.rail;
 
 let renderer, scene, camera, controls, root, container, active = false, dirty = true;
 let hemi, sun, night = false, cab = false, trainRoot;
@@ -155,7 +156,8 @@ function rebuild() {
 
   buildBoard(P.board);
   buildTrack();
-  for (const o of P.scenery) buildScenery(seated(o)); // trees & buildings stand on the terrain
+  camera.near = 0.5 * SCALE.f; camera.updateProjectionMatrix();
+  for (const o of P.scenery) buildSceneryAt(seated(o)); // trees & buildings stand on the terrain
   for (const o of autoPortals()) buildScenery(o); // a portal at every tunnel mouth
   for (const d of P.devices) buildDevice(d);
   applyLighting();
@@ -220,7 +222,7 @@ function buildTrack() {
   const C = getCache();
   const ballast = tmat('ballast', '#9a9186', 1.2), rail = mat('#8f8a85', { metalness: 0.85, roughness: 0.32 }), ply = tmat('wood', '#c8a46a', 3), pier = tmat('wood', '#9a8b78', 3);
   ballast.map.repeat.set(1 / 1.2, 1); // u is in inches along the track, v spans the shoulder
-  const tieGeo = new THREE.BoxGeometry(HO.tieWidth, HO.tieDepth, HO.tieLen);
+  const tieGeo = new THREE.BoxGeometry(SCALE.tieWidth, SCALE.tieDepth, SCALE.tieLen);
   const ties = [];
   for (const c of C.map.values()) {
     const lv = state.project.levels.find((l) => l.id === c.pc.level);
@@ -231,11 +233,11 @@ function buildTrack() {
     }
     c.samples.forEach((pts, ri) => {
       const elevated = pts.some((p) => p.z > 0.3);
-      if (!c.g.pit) beam(pts, 0, HO.ballastW, 0, 0.18, ballast);
+      if (!c.g.pit) beam(pts, 0, SCALE.ballastW, 0, SCALE.bed, ballast);
       if (elevated) {
         // plywood roadbed only where the track is in the air, not where the hill carries it
         let run = [];
-        const flush = () => { if (run.length > 1) beam(run, 0, HO.ballastW + 1, -0.6, 0, ply); run = []; };
+        const flush = () => { if (run.length > 1) beam(run, 0, SCALE.ballastW + 1, -0.6, 0, ply); run = []; };
         for (const p of pts) { if (p.z > 0.3 && !onTerrain(p)) run.push(p); else flush(); }
         flush();
       }
@@ -243,12 +245,12 @@ function buildTrack() {
       // route's rails start behind the points, which is what you see from the cab.
       const isTurnout = TURNOUT_KINDS.includes(c.pc.kind);
       const active = (c.pc.state || 0) === ri;
-      const railPts = isTurnout && !active ? pts.filter((p) => p.d >= 2.6) : pts;
-      if (railPts.length > 1) for (const s of [HO.gauge / 2, -HO.gauge / 2]) beam(railPts, s, 0.05, TIE_TOP, RAIL_TOP, rail, false);
+      const railPts = isTurnout && !active ? pts.filter((p) => p.d >= 2.6 * SCALE.f) : pts;
+      if (railPts.length > 1) for (const s of [SCALE.gauge / 2, -SCALE.gauge / 2]) beam(railPts, s, 0.05 * SCALE.f, tieTop(), railTop(), rail, false);
       if (isTurnout && ri === 0) switchStand(c);
       // ties
       const r = c.g.routes[ri];
-      for (const lp of sampleRoute(r, HO.tieSpacing)) {
+      for (const lp of sampleRoute(r, SCALE.tieSpacing)) {
         const w = toWorld(c.pc, lp);
         ties.push({ x: w.x, y: w.y, h: w.h, z: c.pc.z + (c.pc.grade / 100) * lp.d });
       }
@@ -260,7 +262,7 @@ function buildTrack() {
     const o = new THREE.Object3D(), col = new THREE.Color();
     const shades = ['#4a3626', '#56402c', '#3f2e22', '#5c4a3a', '#463a33'];
     ties.forEach((t, i) => {
-      o.position.copy(V(t.x, t.y, t.z + TIE_TOP - HO.tieDepth / 2)); o.rotation.set(0, t.h * DEG + (jitter(i, 3) - 0.5) * 0.04, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix);
+      o.position.copy(V(t.x, t.y, t.z + tieTop() - SCALE.tieDepth / 2)); o.rotation.set(0, t.h * DEG + (jitter(i, 3) - 0.5) * 0.04, 0); o.updateMatrix(); im.setMatrixAt(i, o.matrix);
       im.setColorAt(i, col.set(shades[Math.floor(jitter(i, 7) * shades.length)])); // weathered ties vary
     });
     im.receiveShadow = true;
@@ -348,10 +350,11 @@ function buildSpan(o) {
     const wood = mat(o.color);
     gbox(g, o.w, 0.2, o.d * 0.9, 0, deckY - 0.1, 0, wood); // stringers / deck
     const legH = Math.max(0.2, H + deckY - 0.2);
-    for (const x of trestleBents(o)) {
+    const ks = o.real ? SCALE.f : 1; // bents come from the real-size item, as the checks use them
+    for (const x of trestleBents(o.real || o).map((v) => v / ks)) {
       gbox(g, 0.18, 0.16, o.d + 0.4, x, deckY - 0.28, 0, wood); // cap
       if (H < 0.9) continue;
-      const spread = trestleSpread(o); // battered outer posts
+      const spread = trestleSpread(o.real || o) / ks; // battered outer posts
       const base = -H, top = deckY - 0.36;
       for (const zz of [-0.35, 0.35]) gbox(g, 0.14, legH, 0.14, x, (base + top) / 2, zz, wood);
       for (const sgn of [-1, 1]) {
@@ -416,13 +419,13 @@ function buildSupports(m) {
 
 // Switch stand beside the points: green target = normal (straight), red = reverse (diverging)
 function switchStand(c) {
-  const pc = c.pc, a = pc.rot * DEG, side = -1.5;
-  const x = pc.x + Math.cos(a) * 1.2 - Math.sin(a) * side, y = pc.y + Math.sin(a) * 1.2 + Math.cos(a) * side;
+  const k = SCALE.f, pc = c.pc, a = pc.rot * DEG, side = -1.5 * k;
+  const x = pc.x + Math.cos(a) * 1.2 * k - Math.sin(a) * side, y = pc.y + Math.sin(a) * 1.2 * k + Math.cos(a) * side;
   const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.8, 6), mat('#333'));
-  post.position.copy(V(x, y, pc.z + 0.4)); root.add(post);
+  post.scale.setScalar(k); post.position.copy(V(x, y, pc.z + 0.4 * k)); root.add(post);
   const on = (pc.state || 0) === 0 ? '#20d060' : '#e03030';
   const tgt = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.35, 0.06), new THREE.MeshStandardMaterial({ color: on, emissive: on, emissiveIntensity: 0.6 }));
-  tgt.position.copy(V(x, y, pc.z + 0.9)); tgt.rotation.y = a; root.add(tgt);
+  tgt.scale.setScalar(k); tgt.position.copy(V(x, y, pc.z + 0.9 * k)); tgt.rotation.y = a; root.add(tgt);
 }
 
 // Water: glossy, reflects the sky, with slowly drifting ripples
@@ -469,9 +472,22 @@ function placeObj(m, o, y) {
   return m;
 }
 
+// Buildings, trees, lights and bridges have HO-sized details (windows, doors, girders, bents).
+// In N they are built at HO size inside a group shrunk by SCALE.f, so the details shrink too.
+const DETAILED = ['box', 'cyl', 'pine', 'tree', 'light', 'bridge', 'trestle'];
+function buildSceneryAt(o) {
+  const k = SCALE.f;
+  if (k === 1 || !DETAILED.includes(o.shape)) return buildScenery(o);
+  const g = new THREE.Group(), keep = root;
+  g.userData.itemId = o.id; g.scale.setScalar(k);
+  root = g;
+  try { buildScenery({ ...o, x: o.x / k, y: o.y / k, w: o.w / k, d: o.d / k, h: o.h / k, base: (o.base || 0) / k, real: o }); } finally { root = keep; }
+  root.add(g);
+}
+
 function buildScenery(o) {
-  const c = o.color;
-  if ((o.base || 0) > 0.5 && ['box', 'cyl', 'pine', 'tree', 'light'].includes(o.shape) && groundAt(o.x, o.y) < o.base - 0.3) { // on a deck, not on the hill
+  const c = o.color, w = o.real || o;
+  if ((w.base || 0) > 0.5 * SCALE.f && ['box', 'cyl', 'pine', 'tree', 'light'].includes(o.shape) && groundAt(w.x, w.y) < w.base - 0.3 * SCALE.f) { // on a deck, not on the hill
     const pad = new THREE.Mesh(new THREE.BoxGeometry(o.w + 1, 0.5, o.d + 1), mat('#7c8f4e'));
     pad.position.copy(V(o.x, o.y, o.base - 0.25)); pad.rotation.y = (o.rot || 0) * DEG; pad.receiveShadow = true; root.add(pad);
   }
@@ -532,7 +548,7 @@ function buildScenery(o) {
       placeObj(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, o.h, 8), mat('#333')), o, o.h / 2);
       const lamp = placeObj(new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 8), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 1 })), o, o.h);
       lamp.castShadow = false;
-      lampLights.push(lamp.position.clone());
+      lampLights.push(lamp.position.clone().multiplyScalar(root.scale.x)); // world position (root may be a scaled N group at the origin)
       break;
     }
     case 'flat':
@@ -567,8 +583,9 @@ function buildScenery(o) {
 
 function buildDevice(d) {
   const p = devicePose(d);
-  const z = p.z || 0;
-  const add = (geo, m, x, y, h) => { const mesh = new THREE.Mesh(geo, m); mesh.position.copy(V(x, y, z + h)); mesh.rotation.y = p.h * DEG; mesh.castShadow = true; root.add(mesh); return mesh; };
+  const z = p.z || 0, k = SCALE.f;
+  // sizes and offsets are HO inches; k shrinks them for N
+  const add = (geo, m, x, y, h) => { const mesh = new THREE.Mesh(geo, m); mesh.scale.setScalar(k); mesh.position.copy(V(p.x + (x - p.x) * k, p.y + (y - p.y) * k, z + h * k)); mesh.rotation.y = p.h * DEG; mesh.castShadow = true; root.add(mesh); return mesh; };
   const lit = (col, on) => new THREE.MeshStandardMaterial({ color: on ? col : '#222', emissive: on ? col : '#000', emissiveIntensity: on ? 2 : 0 });
   if (d.type.startsWith('signal') || d.type === 'dwarf') {
     const dwarf = d.type === 'dwarf';
@@ -588,11 +605,11 @@ function buildDevice(d) {
     const arm = add(new THREE.BoxGeometry(0.12, 0.12, 4), mat('#ff3030'), p.x, p.y, 2);
     arm.position.add(new THREE.Vector3(Math.cos(p.h * DEG) * 0, 0, 0));
   } else if (d.type === 'gap') {
-    add(new THREE.BoxGeometry(0.12, 0.2, HO.gauge + 0.3), mat('#111'), p.x, p.y, RAIL_TOP - 0.05);
+    add(new THREE.BoxGeometry(0.12, 0.2, SCALE.gauge / k + 0.3), mat('#111'), p.x, p.y, (railTop() - 0.05 * k) / k);
   } else if (d.type === 'feeder') {
-    const t = p.track || p;
-    add(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 8), mat('#d12'), t.x - Math.sin(t.h * DEG) * 0.55, t.y + Math.cos(t.h * DEG) * 0.55, 0.3);
-    add(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 8), mat('#111'), t.x + Math.sin(t.h * DEG) * 0.55, t.y - Math.cos(t.h * DEG) * 0.55, 0.3);
+    const t = p.track || p, tx = p.x + (t.x - p.x) / k, ty = p.y + (t.y - p.y) / k; // track centre, in add()'s HO offsets
+    add(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 8), mat('#d12'), tx - Math.sin(t.h * DEG) * 0.55, ty + Math.cos(t.h * DEG) * 0.55, 0.3);
+    add(new THREE.CylinderGeometry(0.12, 0.12, 0.3, 8), mat('#111'), tx + Math.sin(t.h * DEG) * 0.55, ty - Math.cos(t.h * DEG) * 0.55, 0.3);
   } else {
     const col = { sensor: '#ff9900', home: '#a050ff', block: '#10c0a0', uncoupler: '#888' }[d.type] || '#fff';
     const m = add(new THREE.BoxGeometry(d.type === 'block' ? 3 : 0.4, 0.12, 0.45), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.6 }), p.x, p.y, 0.3);
@@ -624,8 +641,9 @@ const trainMeshes = new Map(); // train -> { cars: [Group], marker }
 let cabTrain = null;
 
 function vehicleMesh(type, color) {
-  const g = new THREE.Group();
-  const L = VEHICLES[type].len, W = 1.47, body = mat(color), dark = mat('#1b1b1b');
+  const outer = new THREE.Group(), g = new THREE.Group();
+  outer.add(g); g.scale.setScalar(SCALE.f); // built at HO size, shrunk for N
+  const L = VEHICLES[type].ho, W = 1.47, body = mat(color), dark = mat('#1b1b1b');
   const box = (l, h, w, x, y, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(l, h, w), m); b.position.set(x, y, 0); b.castShadow = true; g.add(b); return b; };
   // prototype: car floor ~3'6" (0.5") and roof ~15' (2.07") above the rail
   if (type === 'loco') {
@@ -673,9 +691,9 @@ function vehicleMesh(type, color) {
     }
     box(L - 0.6, 0.05, 0.4, 0, 2.1, mat('#5a5a5a')); // roof walk
   }
-  for (const sx of [-1, 1]) box(1.0, 0.42, HO.gauge + 0.25, sx * (L / 2 - 1.1), 0.24, dark); // trucks
-  g.rotation.order = 'YZX';
-  return g;
+  for (const sx of [-1, 1]) box(1.0, 0.42, 0.9, sx * (L / 2 - 1.1), 0.24, dark); // trucks
+  outer.rotation.order = 'YZX';
+  return outer;
 }
 
 function syncTrains() {
@@ -687,24 +705,24 @@ function syncTrains() {
       m.cars.forEach((c) => trainRoot.add(c)); trainMeshes.set(t, m);
       if (trainMeshes.size <= 4) { // headlight beam (lit at night); a few trains at most, lights are costly
         const sp = new THREE.SpotLight('#fff1c8', night ? 60 : 0, 70, 0.32, 0.5, 1.4);
-        sp.position.set(VEHICLES.loco.len / 2, 1.32, 0); sp.target.position.set(VEHICLES.loco.len / 2 + 20, 0, 0);
+        sp.position.set(VEHICLES.loco.len / 2, 1.32 * SCALE.f, 0); sp.target.position.set(VEHICLES.loco.len / 2 + 20 * SCALE.f, 0, 0);
         m.cars[0].add(sp, sp.target); m.headlight = sp;
       }
     }
     const derail = t.halted?.kind === 'derail';
     for (const p of vehiclePoses(t)) {
       const g = m.cars[p.index];
-      g.position.copy(V(p.x, p.y, p.z + RAIL_TOP));
+      g.position.copy(V(p.x, p.y, p.z + railTop()));
       // derailments tip the leading cars off the rails
       const lead = t.flipped ? t.vehicles.length - 1 - p.index : p.index;
       const tip = derail && lead < 2 ? (lead ? -0.25 : 0.45) : 0;
       g.rotation.set(tip, p.h * DEG, p.pitch);
-      if (tip) g.position.y -= 0.3;
+      if (tip) g.position.y -= 0.3 * SCALE.f;
     }
     const want = t.halted && t.halted.kind !== 'end' && t.halted.at;
     if (want && !m.marker) {
       const col = derail ? '#ff2a2a' : '#ffb02d';
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.18, 8, 32), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.2 }));
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.2 * SCALE.f, 0.18 * SCALE.f, 8, 32), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.2 }));
       ring.rotation.x = Math.PI / 2;
       ring.position.copy(V(t.halted.at.x, t.halted.at.y, (t.halted.at.z || 0) + 0.5));
       m.marker = ring; trainRoot.add(ring);
@@ -732,8 +750,8 @@ function placeCab() {
   const p = cabTrain && cabPose(cabTrain);
   if (!p) return;
   const fwd = V(Math.cos(p.h * DEG), Math.sin(p.h * DEG), 0);
-  camera.position.copy(V(p.x, p.y, p.z + RAIL_TOP + 1.75)).addScaledVector(fwd, 0.4); // engineer's eye ~12'8" above rail
-  camera.lookAt(camera.position.clone().add(fwd.multiplyScalar(10)).add(new THREE.Vector3(0, -0.4, 0)));
+  camera.position.copy(V(p.x, p.y, p.z + railTop() + 1.75 * SCALE.f)).addScaledVector(fwd, 0.4 * SCALE.f); // engineer's eye ~12'8" above rail
+  camera.lookAt(camera.position.clone().add(fwd.multiplyScalar(10 * SCALE.f)).add(new THREE.Vector3(0, -0.4 * SCALE.f, 0)));
 }
 
 // Point the camera from `eye` at `target` (model coords {x,y,z}); used for inspection and tests

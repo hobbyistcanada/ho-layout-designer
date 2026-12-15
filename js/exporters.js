@@ -2,7 +2,7 @@
 // on one page, full-size (1:1) templates tiled over several sheets, and 3D models (GLB for
 // Blender/SketchUp, STL for 3D printing).
 import { state, getCache } from './model.js';
-import { HO, TRACK_BY_ID, DEVICE_BY_ID } from './catalog.js';
+import { SCALE, TRACK_BY_ID, DEVICE_BY_ID } from './catalog.js';
 import { sampleRoute, toWorld } from './geometry.js';
 import { devicePose } from './editor2d.js';
 
@@ -53,14 +53,14 @@ export function planBody({ full = false, ids = null, color = true } = {}) {
     const lines = pieceLines(c, full ? 0.25 : 0.5);
     for (const pts of lines) {
       if (pts.length < 2) continue;
-      const band = [...offset(pts, HO.ballastW / 2), ...offset(pts, -HO.ballastW / 2).reverse()];
+      const band = [...offset(pts, SCALE.ballastW / 2), ...offset(pts, -SCALE.ballastW / 2).reverse()];
       out.push(`<path d="${poly(band)}Z" fill="${color ? '#d9d4cc' : 'none'}" fill-opacity="0.85" stroke="${col}" stroke-width="${full ? 0.03 : 0.08}"/>`);
       if (full) {
-        for (const lp of sampleRoute(c.g.routes[lines.indexOf(pts)], HO.tieSpacing)) {
-          const w = toWorld(c.pc, lp), nx = -Math.sin(w.h * DEG) * HO.tieLen / 2, ny = Math.cos(w.h * DEG) * HO.tieLen / 2;
-          out.push(`<line x1="${f(w.x - nx)}" y1="${f(-(w.y - ny))}" x2="${f(w.x + nx)}" y2="${f(-(w.y + ny))}" stroke="#8a6d4f" stroke-width="${f(HO.tieWidth)}"/>`);
+        for (const lp of sampleRoute(c.g.routes[lines.indexOf(pts)], SCALE.tieSpacing)) {
+          const w = toWorld(c.pc, lp), nx = -Math.sin(w.h * DEG) * SCALE.tieLen / 2, ny = Math.cos(w.h * DEG) * SCALE.tieLen / 2;
+          out.push(`<line x1="${f(w.x - nx)}" y1="${f(-(w.y - ny))}" x2="${f(w.x + nx)}" y2="${f(-(w.y + ny))}" stroke="#8a6d4f" stroke-width="${f(SCALE.tieWidth)}"/>`);
         }
-        for (const s of [HO.gauge / 2, -HO.gauge / 2]) out.push(`<path d="${poly(offset(pts, s))}" fill="none" stroke="#222" stroke-width="0.04"/>`);
+        for (const s of [SCALE.gauge / 2, -SCALE.gauge / 2]) out.push(`<path d="${poly(offset(pts, s))}" fill="none" stroke="#222" stroke-width="0.04"/>`);
       }
       out.push(`<path d="${poly(pts)}" fill="none" stroke="${col}" stroke-width="${full ? 0.02 : 0.12}" stroke-dasharray="${full ? '0.3 0.15' : 'none'}"/>`);
     }
@@ -97,7 +97,7 @@ export function planSVG() {
   const W = b.x1 - b.x0, H = b.y1 - b.y0;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" width="${f(W)}in" height="${f(H)}in" viewBox="${f(b.x0)} ${f(-b.y1)} ${f(W)} ${f(H)}" font-family="Arial, sans-serif">
-<title>${esc(state.project.name)} – HO layout plan (1 unit = 1 inch)</title>
+<title>${esc(state.project.name)} – ${SCALE.name} layout plan (1 unit = 1 inch)</title>
 ${grid(b, 12, 0.05)}
 ${planBody({})}
 </svg>`;
@@ -118,7 +118,7 @@ function tiles(t, pts) {
   const out = [];
   for (let r = 0; r < t.rows; r++) for (let c = 0; c < t.cols; c++) {
     const x0 = t.b.x0 + c * (t.w - OVERLAP), yTop = t.b.y1 - r * (t.h - OVERLAP);
-    const pad = HO.ballastW;
+    const pad = SCALE.ballastW;
     if (pts.some((p) => p.x > x0 - pad && p.x < x0 + t.w + pad && p.y < yTop + pad && p.y > yTop - t.h - pad)) out.push({ r, c, x0, yTop });
   }
   return out;
@@ -162,7 +162,7 @@ export function printPlan(paper = 'letter') {
   const date = new Date().toLocaleDateString();
   const html = `<div class="pp">
   <svg xmlns="http://www.w3.org/2000/svg" width="${f(W * s)}in" height="${f(H * s)}in" viewBox="${f(b.x0)} ${f(-b.y1)} ${f(W)} ${f(H)}" font-family="Arial, sans-serif">${grid(b, 12, 0.08)}${planBody({})}</svg>
-  <div class="ptitle"><b>${esc(state.project.name || 'HO layout')}</b> · HO scale 1:87.1 · printed at 1:${Math.round(1 / s)} (1 grid square = 1 ft) · ${(W / 12).toFixed(1)} × ${(H / 12).toFixed(1)} ft · ${state.project.pieces.length} track parts · ${date}<br><span>Numbers in red are rail heights in inches above the base level. Made with the HO Layout Designer – designer.hobbyistcanada.ca</span></div>
+  <div class="ptitle"><b>${esc(state.project.name || SCALE.name + ' layout')}</b> · ${SCALE.name} scale 1:${SCALE.scale} · printed at 1:${Math.round(1 / s)} (1 grid square = 1 ft) · ${(W / 12).toFixed(1)} × ${(H / 12).toFixed(1)} ft · ${state.project.pieces.length} track parts · ${date}<br><span>Numbers in red are rail heights in inches above the base level. Made with the Layout Designer (HO &amp; N) – designer.hobbyistcanada.ca</span></div>
 </div>`;
   printDoc(`size: ${paper === 'a4' ? 'A4' : paper} landscape; margin: ${MARGIN}in`, html);
   return true;
@@ -184,7 +184,7 @@ export function printTemplates(paper = 'letter', ids = null) {
     if (r < t.rows - 1) marks.push(`<line x1="${f(x0)}" y1="${f(-yTop + t.h - OVERLAP)}" x2="${f(x0 + t.w)}" y2="${f(-yTop + t.h - OVERLAP)}" stroke="#c00" stroke-width="0.012" stroke-dasharray="0.15 0.1"/>`);
     marks.push(`<rect x="${f(x0)}" y="${f(-yTop)}" width="${f(t.w)}" height="${f(t.h)}" fill="none" stroke="#999" stroke-width="0.01"/>`);
     if (n === 1) marks.push(`<g transform="translate(${f(x0 + 0.3)} ${f(-yTop + 0.3)})"><rect width="1" height="1" fill="none" stroke="#000" stroke-width="0.02"/><text x="1.15" y="0.6" font-size="0.22">← must measure exactly 1 inch (25.4 mm)</text></g>`);
-    pages.push(`<div class="pp tile"><div class="plabel">Sheet ${n} of ${total} · row ${r + 1}, column ${c + 1} · ${esc(state.project.name || 'HO layout')} · full size (1:1) · tape over the red dashed line of the next sheet</div>
+    pages.push(`<div class="pp tile"><div class="plabel">Sheet ${n} of ${total} · row ${r + 1}, column ${c + 1} · ${esc(state.project.name || SCALE.name + ' layout')} · full size (1:1) · tape over the red dashed line of the next sheet</div>
 <svg xmlns="http://www.w3.org/2000/svg" width="${f(t.w)}in" height="${f(t.h)}in" viewBox="${f(x0)} ${f(-yTop)} ${f(t.w)} ${f(t.h)}" font-family="Arial, sans-serif">${grid({ x0, x1: x0 + t.w, y0: yTop - t.h, y1: yTop }, 1, 0.006)}${body}${marks.join('')}</svg></div>`);
   });
   printDoc(`size: ${paper === 'a4' ? 'A4' : paper} ${t.landscape ? 'landscape' : 'portrait'}; margin: ${MARGIN}in`, pages.join(''));
@@ -192,7 +192,7 @@ export function printTemplates(paper = 'letter', ids = null) {
 }
 
 // ---------- 3D ----------
-// GLB: whole scene (no trains) in metres at true HO model size; opens in Blender, SketchUp,
+// GLB: whole scene (no trains) in metres at true model size; opens in Blender, SketchUp,
 // Windows 3D Viewer, and on websites (<model-viewer>).
 export async function exportGLB(v3d, THREE) {
   const { GLTFExporter } = await import('three/addons/exporters/GLTFExporter.js');

@@ -12,15 +12,24 @@
 //  * S-curves: reverse curves need a straight at least one car long between them unless
 //    the curves are broad (30"+ radius).
 //  * Track centres >= 2" on parallel track; cars overhang ~0.95" either side of centre.
+// N scale (1:160) uses the same rules with N sizes: NMRA N overhead clearance 1-21/32"
+// (~1.65"), track centres 1.25" (Kato double track 33 mm = 1.3"), minimum radius 9¾" (Atlas
+// standard; Kato R249), 11"+ for long cars. Distances that come from the size of the cars scale
+// with SCALE.f (N = 87.1 / 160 of HO).
 import { state, getCache } from './model.js';
+import { onScale } from './catalog.js';
 import { advance, segLen, toWorld, norm, DEG, pointInPoly } from './geometry.js';
 
-export const REAL_DEFAULTS = {
-  carHeight: 3.0, // tallest car, top of rail to roof (in)
-  deckThickness: 0.5, // track + roadbed + subroadbed of an upper level (in)
-  carLength: 8, // longest car over couplers (in) ~ 58 scale ft
-  maxEffGrade: 3.0, // warn above this effective (curve-compensated) grade (%)
+export const DEFAULTS_BY_SCALE = {
+  HO: {
+    carHeight: 3.0, // tallest car, top of rail to roof (in)
+    deckThickness: 0.5, // track + roadbed + subroadbed of an upper level (in)
+    carLength: 8, // longest car over couplers (in) ~ 58 scale ft
+    maxEffGrade: 3.0, // warn above this effective (curve-compensated) grade (%)
+  },
+  N: { carHeight: 1.65, deckThickness: 0.4, carLength: 4.4, maxEffGrade: 3.0 },
 };
+export const REAL_DEFAULTS = { ...DEFAULTS_BY_SCALE.HO };
 export const R = {
   carHalfWidth: 0.95, // half the swept width of a car incl. curve overhang
   lowHalfWidth: 0.64, // below the car floor (~4 ft above rail) only wheels/trucks: 4'8" from centre, like a low platform edge
@@ -32,10 +41,18 @@ export const R = {
   stallGrade: 4.0, // effective grade a typical train can't climb (%)
   minCentres: 2.0, // parallel track centres (in)
 };
+const R_HO = { ...R };
+let F = 1; // size of the open project's scale relative to HO
+onScale((S) => {
+  F = S.f;
+  Object.assign(REAL_DEFAULTS, DEFAULTS_BY_SCALE[S.id] || DEFAULTS_BY_SCALE.HO);
+  for (const k of ['carHalfWidth', 'lowHalfWidth', 'lowTop', 'postHalf', 'sCurveRadius']) R[k] = +(R_HO[k] * F).toFixed(3);
+  R.minCentres = S.id === 'N' ? 1.25 : R_HO.minCentres;
+});
 export const TURNOUT_KINDS = ['turnout', 'wye', 'curvedTurnout'];
 export const settings = () => ({ ...REAL_DEFAULTS, ...state.project.settings });
 export const neededHeadroom = (S = settings()) => S.carHeight + S.deckThickness;
-export const tunnelCover = (S = settings()) => S.carHeight + 0.6; // bore + rock above it
+export const tunnelCover = (S = settings()) => S.carHeight + 0.6 * F; // bore + rock above it
 
 // ---------------------------------------------------------------- track samples & index
 function routeSamples(pc, route, step = 0.5) {
@@ -208,7 +225,7 @@ export function tunnelInfo() {
 export function autoPortals() {
   const out = [];
   for (const [, t] of tunnelInfo()) for (const m of t.mouths)
-    out.push({ id: 'auto-' + m.hill + '-' + Math.round(m.x) + ',' + Math.round(m.y), type: 'portal', shape: 'portal', name: 'Tunnel portal', x: m.x, y: m.y, rot: norm(m.h + 90), w: 4.2, d: 1, h: 4.2, base: m.z, color: '#80786c', props: { name: 'Tunnel portal' }, auto: true });
+    out.push({ id: 'auto-' + m.hill + '-' + Math.round(m.x) + ',' + Math.round(m.y), type: 'portal', shape: 'portal', name: 'Tunnel portal', x: m.x, y: m.y, rot: norm(m.h + 90), w: +(4.2 * F).toFixed(2), d: +(1 * F).toFixed(2), h: +(4.2 * F).toFixed(2), base: m.z, color: '#80786c', props: { name: 'Tunnel portal' }, auto: true });
   return out;
 }
 
@@ -245,14 +262,14 @@ export function hillHeightFn(o) {
     // 1) on a hillside the downhill side is built up as an embankment (1:1.5 fill slope) so the
     //    track bed sits on ground, not on a ledge hanging over the slope
     //    (measured as a plain distance, so an embankment also ends in a sloped end, not a wall)
-    around(Cg, x, y, (p, dist) => { if (p.onSlope) { const fill = p.z - 0.15 - Math.max(0, dist - 1.6) * 0.67; if (fill > h) h = fill; } }, true);
+    around(Cg, x, y, (p, dist) => { if (p.onSlope) { const fill = p.z - 0.15 * F - Math.max(0, dist - 1.6 * F) * 0.67; if (fill > h) h = fill; } }, true);
     // 2) cuttings: formation 3.2" wide; rock-cut sides at 1:0.5 (63°), as railways cut through
     //    mountains, so the cut meets the natural slope instead of carving away the hill
-    around(Cg, x, y, (p, lat) => { const allowed = p.z - 0.15 + Math.max(0, lat - 1.6) * 2; if (allowed < h) h = allowed; });
+    around(Cg, x, y, (p, lat) => { const allowed = p.z - 0.15 * F + Math.max(0, lat - 1.6 * F) * 2; if (allowed < h) h = allowed; });
     // 3) tunnels: rock (or a retaining wall) stays above the bore, even next to another cutting
-    around(T, x, y, (p, lat) => { const need = p.z + cover + 0.4 - Math.max(0, lat - 2.4) * 2; if (need > h) h = need; });
+    around(T, x, y, (p, lat) => { const need = p.z + cover + 0.4 * F - Math.max(0, lat - 2.4 * F) * 2; if (need > h) h = need; });
     // 4) the formation of every open track stays clear
-    around(Cg, x, y, (p, lat) => { if (lat <= 1.6 && h > p.z - 0.15) h = p.z - 0.15; });
+    around(Cg, x, y, (p, lat) => { if (lat <= 1.6 * F && h > p.z - 0.15 * F) h = p.z - 0.15 * F; });
     return Math.max(0, h);
   };
 }
@@ -291,10 +308,10 @@ export function underSpan(p) {
   return null;
 }
 export const trestleBents = (o) => {
-  const n = Math.max(2, Math.round(o.w / 1.8));
+  const n = Math.max(2, Math.round(o.w / (1.8 * F)));
   return Array.from({ length: n + 1 }, (_, i) => -o.w / 2 + (o.w * i) / n);
 };
-export const trestleSpread = (o) => Math.min(1.6, 0.25 + Math.max(0, (o.base || 0) - 0.8) * 0.12);
+export const trestleSpread = (o) => Math.min(1.6 * F, 0.25 * F + Math.max(0, (o.base || 0) - 0.8 * F) * 0.12);
 
 // Solid parts of a scenery item as boxes in the item's local frame:
 // {lx, ly, hw, hd, z0, z1, part}. Used for "does the train hit this?".
@@ -314,27 +331,27 @@ export function obstacleBoxes(o) {
       break;
     }
     case 'bridge': {
-      if (b > 0.9) for (const sx of [-1, 1]) box(sx * o.w / 2, 0, 0.6, o.d / 2 + 0.4, 0, b - 0.6, ' (abutment)');
+      if (b > 0.9 * F) for (const sx of [-1, 1]) box(sx * o.w / 2, 0, 0.6 * F, o.d / 2 + 0.4 * F, 0, b - 0.6 * F, ' (abutment)');
       if (o.style === 'truss') {
-        const top = Math.max(2, o.h);
-        for (const sy of [-1, 1]) box(0, sy * o.d / 2, o.w / 2, 0.12, b - 0.6, b - 0.6 + top, ' (truss side)');
-        box(0, 0, o.w / 2 - Math.max(3, o.w / Math.max(3, Math.round(o.w / 3))), o.d / 2, b - 0.6 + top - 0.1, b - 0.6 + top + 0.1, ' (overhead bracing)');
+        const top = Math.max(2 * F, o.h), d0 = b - 0.6 * F, p = 3 * F;
+        for (const sy of [-1, 1]) box(0, sy * o.d / 2, o.w / 2, 0.12 * F, d0, d0 + top, ' (truss side)');
+        box(0, 0, o.w / 2 - Math.max(p, o.w / Math.max(3, Math.round(o.w / p))), o.d / 2, d0 + top - 0.1 * F, d0 + top + 0.1 * F, ' (overhead bracing)');
       } else {
-        const gh = Math.max(0.8, o.h);
-        for (const sy of [-1, 1]) box(0, sy * o.d / 2, o.w / 2, 0.1, b - 0.75, b - 0.75 + gh, ' (girder)');
+        const gh = Math.max(0.8 * F, o.h);
+        for (const sy of [-1, 1]) box(0, sy * o.d / 2, o.w / 2, 0.1 * F, b - 0.75 * F, b - 0.75 * F + gh, ' (girder)');
       }
       break;
     }
     case 'trestle': {
-      if (b < 0.9) break;
+      if (b < 0.9 * F) break;
       const spread = trestleSpread(o);
-      for (const x of trestleBents(o)) box(x, 0, 0.12, o.d / 2 + 0.2 + spread, 0, b - 0.8, ' (bent)');
+      for (const x of trestleBents(o)) box(x, 0, 0.12 * F, o.d / 2 + 0.2 * F + spread, 0, b - 0.8 * F, ' (bent)');
       break;
     }
   }
   return out;
 }
-export const portalOpening = (o) => ({ w: Math.min(o.w - 0.6, Math.max(o.w * 0.6, 0)), h: Math.max(0, o.h - 0.85) });
+export const portalOpening = (o) => ({ w: Math.min(o.w - 0.6 * F, Math.max(o.w * 0.6, 0)), h: Math.max(0, o.h - 0.85 * F) });
 
 // ---------------------------------------------------------------- supports under raised track
 // A post straight down is used where it is clear of every track below; otherwise a bent with a
@@ -360,7 +377,7 @@ export function supports() {
       const top = p.z - 0.6;
       const nx = -Math.sin(p.h * DEG), ny = Math.cos(p.h * DEG);
       if (!postFouls(I, p.x, p.y, top, id)) { out.push({ posts: [{ x: p.x, y: p.y }], top, at: p }); lastD = p.d; continue; }
-      const off = 2.3;
+      const off = 2.3 * F;
       const sides = [1, -1].map((s) => ({ x: p.x + nx * off * s, y: p.y + ny * off * s })).filter((q) => !postFouls(I, q.x, q.y, top, id));
       if (sides.length) { out.push({ posts: sides, top, at: p, cap: sides.length === 2 ? sides : [p, sides[0]] }); lastD = p.d; }
       else if (lastD !== null && p.d - lastD > 30) { gaps.push({ id, at: p, len: p.d - lastD }); lastD = p.d; }
@@ -395,7 +412,7 @@ export function analyse() {
 
   for (const s of I.all) {
     // overhead: anything above whose underside is lower than the tallest car
-    for (const q of I.near(s.x, s.y, 1.9)) {
+    for (const q of I.near(s.x, s.y, 1.9 * F)) {
       if (q.id === s.id) continue;
       const dz = q.z - s.z;
       if (dz > 0.3 && dz < need) {
@@ -479,11 +496,11 @@ export function analyse() {
     }
     if (o.type === 'platform') {
       // a platform serves a track: its long edge should be ~5 ft (0.6-0.9") from a track centre
-      const beside = nearby.some((s) => { const { lx, ly } = toLocalObj(o, s.x, s.y); return Math.abs(lx) <= o.w / 2 && Math.abs(Math.abs(ly) - o.d / 2) <= 1.0 && Math.abs(s.z - (o.base || 0)) < 0.8; });
-      if (!beside) issue('warn', `${label} isn't beside a track – passengers couldn't board (edge should be ~5 ft, 0.6–0.9", from the track centre)`, o, o.id);
+      const beside = nearby.some((s) => { const { lx, ly } = toLocalObj(o, s.x, s.y); return Math.abs(lx) <= o.w / 2 && Math.abs(Math.abs(ly) - o.d / 2) <= 1.0 * F && Math.abs(s.z - (o.base || 0)) < 0.8; });
+      if (!beside) issue('warn', `${label} isn't beside a track – passengers couldn't board (edge should be ~5 ft, ${(0.6 * F).toFixed(2)}–${(0.9 * F).toFixed(2)}", from the track centre)`, o, o.id);
     }
     if (SPANS.includes(o.shape)) {
-      const carried = nearby.some((s) => { const { lx, ly } = toLocalObj(o, s.x, s.y); return Math.abs(lx) <= o.w / 2 && Math.abs(ly) < 0.6 && Math.abs(s.z - (o.base || 0)) < 0.5; });
+      const carried = nearby.some((s) => { const { lx, ly } = toLocalObj(o, s.x, s.y); return Math.abs(lx) <= o.w / 2 && Math.abs(ly) < 0.6 * F && Math.abs(s.z - (o.base || 0)) < 0.5; });
       if (!carried) issue('warn', `${label} doesn't carry any track – line it up with the track and set its base to the track height`, o, o.id);
     }
     if (['box', 'cyl', 'pine', 'tree', 'light'].includes(o.shape) && (o.base || 0) > 0.5) {

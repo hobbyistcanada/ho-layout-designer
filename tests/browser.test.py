@@ -33,6 +33,31 @@ with sync_playwright() as p:
         else:
             pg.click('#b3Train'); pg.wait_for_timeout(2500)
             pg.screenshot(path=f'{out}/s{i}-3d-train.png'); pg.click('#b3Train')
+    # N scale: New -> N, lay a Kato oval from the parts list, add a building and a tree, run a train in 3D
+    pg.set_viewport_size({'width': 1500, 'height': 900})
+    pg.click('#viewSeg [data-view="2d"]'); pg.click('#bNew'); pg.wait_for_timeout(300)
+    pg.screenshot(path=f'{out}/n-new.png')
+    pg.click('.scalePick[data-scale="N"]'); pg.wait_for_timeout(400)
+    tag = pg.locator('#scaleTag').inner_text()
+    pg.click('#leftTabs [data-tab="track"]')
+    kato = pg.locator('#trackList .item', has_text='Kato').count()
+    for name in ['Kato straight 248 mm'] * 2 + ['Kato curve R282 mm (11.1") 45°'] * 4 + ['Kato straight 248 mm'] * 2 + ['Kato curve R282 mm (11.1") 45°'] * 4:
+        pg.locator('#trackList .item', has_text=name).first.click(); pg.wait_for_timeout(60)
+    pg.click('#tFit'); pg.wait_for_timeout(300)
+    nst = pg.evaluate("() => { const P = window.hoApp.state.project; return { scale: P.scale, n: P.pieces.length, cats: [...new Set(P.pieces.map(p => p.cat))], minR: P.settings.minRadius }; }")
+    print('N scale: badge', tag, '| Kato parts listed', kato, '| project', nst)
+    if tag != 'N' or kato < 10 or nst['scale'] != 'N' or nst['n'] != 12: errors.append('N scale project / parts list wrong')
+    pg.screenshot(path=f'{out}/n-plan.png')
+    pg.click('#viewSeg [data-view="3d"]'); pg.wait_for_timeout(3500)
+    if pg.locator('#no3d:not(.hidden)').count(): errors.append('3D view did not start (N)')
+    else:
+        pg.click('#b3Train'); pg.wait_for_timeout(3000)
+        pg.screenshot(path=f'{out}/n-3d-train.png')
+        tr = pg.evaluate("() => { const t = window.hoApp.trains()[0]; return t && { len: t.length, odo: t.odo || 0, halted: t.halted && t.halted.msg }; }")
+        print('N train:', tr)
+        if not tr or tr['len'] > 30 or tr['halted']: errors.append('N train wrong: %s' % tr)
+        pg.click('#b3Train')
+    pg.click('#viewSeg [data-view="2d"]')
     # bridge snapping: load the figure 8, drop a girder bridge near a raised track, expect it aligned at track height
     pg.click('#viewSeg [data-view="2d"]'); pg.click('#bDemo'); pg.wait_for_timeout(300)
     pg.locator('.sampleCard').nth(1).click(); pg.wait_for_timeout(500)

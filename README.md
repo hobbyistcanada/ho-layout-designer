@@ -1,8 +1,8 @@
-# 🚂 HO Layout Designer
+# 🚂 HO & N Layout Designer
 
 **Try it:** https://hobbyistcanada.github.io/ho-layout-designer/
 
-A free, browser-based planner for **HO scale (1:87.1)** model railroad layouts. Draw benchwork of any shape, lay generic sectional and flex track, stack multiple levels with grades, place signals and sensors, check the result in 3D and give it a **test run with several trains**. It works with a mouse or a touch screen, on a desktop, tablet or phone. There's nothing to install and no build step: it's plain HTML and JavaScript, and it works offline once loaded.
+A free, browser-based planner for **HO scale (1:87.1)** and **N scale (1:160)** model railroad layouts. Draw benchwork of any shape, lay generic sectional and flex track, stack multiple levels with grades, place signals and sensors, check the result in 3D and give it a **test run with several trains**. It works with a mouse or a touch screen, on a desktop, tablet or phone. There's nothing to install and no build step: it's plain HTML and JavaScript, and it works offline once loaded.
 
 ![2D plan](docs/screenshot-2d.png)
 
@@ -15,7 +15,8 @@ A free, browser-based planner for **HO scale (1:87.1)** model railroad layouts. 
 | Area | What you can do |
 |---|---|
 | **Benchwork** | Presets (rectangle, L, U, T/peninsula, hollow-core door, and a 96×42 + 20×40 L-shape) or **draw any polygon**. Drag corners, double-click an edge to add a corner, right-click a corner to delete it. Edge lengths and area are shown. |
-| **Track library** | Generic HO track: straights (3–18"), editable flex, curves R15/18/22/24/26/30", editable curved flex, sectional 18R turnouts, #4 and #6 turnouts (L/R), #4 wye, curved turnouts, 30/45/90° crossings, bumpers, and a turntable with editable stall angles. |
+| **Scales** | Pick **HO** or **N** when you press **New**. The parts list, train lengths and speeds, building and tree sizes, signals, tunnel portals and the design rules (minimum radius, overhead clearance, track centres) all follow the scale. Saved files remember their scale; older files open as HO. |
+| **Track library** | **N:** Kato Unitrack straights (248/186/124/64/62/45.5/29 mm), curves R249/R282/R315/R348 (45°), R381 (30°), R481 and R718 (15°), Kato #4 (R481) and #6 (R718) turnouts and #2 wye, Atlas 9¾"/11"/19" curves, code 55 #5/#7/#10 turnouts with true frog angles, 21¼/15" curved turnouts, 15/30/90° crossings, 30" flex, bumpers and a 7½" turntable. **HO:** generic track: straights (3–18"), editable flex, curves R15/18/22/24/26/30", editable curved flex, sectional 18R turnouts, #4 and #6 turnouts (L/R), #4 wye, curved turnouts, 30/45/90° crossings, bumpers, and a turntable with editable stall angles. |
 | **Fast track laying** | Click a red open end to select it, then click parts in the library. Each part snaps on and the next open end is selected for you. **F** flips the last part (curve direction or turnout orientation). Dragging a part near an open end snaps it into place. |
 | **Multi-level** | Any number of levels with colour, default height, show/hide and "dim other levels". Set a **laying grade** (for example +2%) and new track climbs as you lay it. Heights and grades are labelled on the plan. |
 | **Control & sensors** | Turnouts get a position (normal/thrown), an address or pin, and a motor type. Place 2- and 3-aspect signals, dwarf signals, **train passing sensors** (IR/reed/Hall/…), **home / end-of-travel sensors**, occupancy-detection blocks, power feeders, insulated rail gaps, uncouplers and crossing gates. Everything snaps to the track and moves with it. |
@@ -37,6 +38,10 @@ A free, browser-based planner for **HO scale (1:87.1)** model railroad layouts. 
 ## Laying track on a grade
 
 The **Laying grade** box starts on **Auto – follow the track**: every new piece, whether you click it in from the parts list or drag it onto a free end, continues the grade of the track it joins. Choose a grade to change it – +2% to climb, Level to level off, −2% to come down – and the track moves towards it by at most 1% per piece (a built-in vertical easement, so no kinks), then holds it until you choose again. Select any piece to see its ends labelled **A** and **B** with their rail heights on the plan; both heights can be typed in the Properties panel and the grade is recalculated.
+
+## N scale (1:160)
+
+N uses the same rules at N size; `tests/nscale.test.mjs` checks them. Track: 9 mm gauge (NEM 9 mm, NMRA 0.353"), ties 8'6" × 9" at ~20" centres, code 55 rail (0.055"; the finest common N rail, slightly over scale), 1/8" roadbed. Rules: 9¾" minimum radius (Atlas standard, Kato R249) and 11"+ for 85 ft cars, NMRA N overhead clearance 1-21/32" (1.65") above the rail, ~2" rail to rail plus the deck between levels, track centres 1¼" (Kato double track is 33 mm), S-curves need a car-length straight under ~16" radius. Trains: 56 ft locomotive = 4.2", 50 ft cars = 3.75", 85 ft coaches = 6.4"; 1 scale mph = 0.11 in/s. Kato turnout geometry is the published 186 mm straight with R481-15° (#4) or R718-15° (#6) diverging; code 55 turnout lengths are typical rather than one maker's exact part, so check the template of the brand you buy. Buildings, trees and bridges start at the HO catalog size × 87.1/160.
 
 ## HO scale (1:87.1)
 
@@ -95,7 +100,7 @@ three.js (r170, MIT) is included in `vendor/three/`, so the whole app, 3D view i
 ```
 index.html          UI layout + import map for three.js
 css/style.css       styles
-js/catalog.js       HO track geometry, devices, scenery, board presets
+js/catalog.js       HO and N track geometry, scale sizes, devices, scenery, board presets
 js/geometry.js      poses, arcs, sampling, intersections
 js/model.js         project state, track graph & connections, undo, autosave
 js/editor2d.js      canvas plan editor (snapping, laying, board editing)
@@ -119,10 +124,11 @@ tools/              export-samples.mjs regenerates examples/*.json
 node tests/samples.test.mjs        # builds every sample, runs all checks and test trains everywhere
 node tests/realism.test.mjs        # one deliberate fault per mini-layout: each must be caught
 node tests/scale.test.mjs          # every catalog object vs prototype dimensions at 1:87.1
+node tests/nscale.test.mjs         # N: Kato/Atlas geometry, 1:160 prototype sizes, a Kato oval with trains
 node tests/laying.test.mjs         # laying track on grades: auto-follow, easing, joints, snapping
 node tests/trains.test.mjs         # test runs: momentum, reverse, bumpers, trains ahead, live signals, sidings
 node tests/reverseloop.test.mjs    # a balloon loop is flagged; rail gaps turn it into a wiring note
-python3 tests/browser.test.py      # serves the app, loads each sample in Chrome (2D, 3D, trains), then a phone: drawers, pinch, double-tap
+python3 tests/browser.test.py      # serves the app, loads each sample in Chrome (2D, 3D, trains), then an N layout (New → N, Kato oval, 3D train), then a phone: drawers, pinch, double-tap
 ```
 
 Units are inches internally (cm can be chosen for display). Track pieces are stored as a catalog id plus editable parameters, position, rotation, start height and grade, so the `.json` files stay small and are easy to compare in git.

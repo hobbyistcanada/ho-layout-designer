@@ -1,23 +1,31 @@
 // Project state, track graph, undo/redo and persistence.
-import { TRACK_BY_ID, buildGeometry, BOARD_PRESETS } from './catalog.js';
+import { TRACK_BY_ID, buildGeometry, BOARD_PRESETS, setScale } from './catalog.js';
 import { toWorld, routeEnd, routeLen, sampleRoute, poseAt, norm, dist } from './geometry.js';
 
 let nextId = 1;
 export const uid = (p) => `${p}${(nextId++).toString(36)}`;
 
-export function newProject() {
+// Rules each scale starts with (inches). N: NMRA N overhead clearance 1-21/32", Atlas 9¾"
+// standard radius (Kato R249 = 9.8"); 11"+ suits longer cars.
+const RULES = {
+  HO: { minRadius: 18, maxGrade: 2.5, clearance: 3.5, carHeight: 3, deckThickness: 0.5, carLength: 8, maxEffGrade: 3, upper: 4 },
+  N: { minRadius: 9.75, maxGrade: 2.5, clearance: 2.0, carHeight: 1.65, deckThickness: 0.4, carLength: 4.4, maxEffGrade: 3, upper: 2.5 },
+};
+export function newProject(scale = 'HO') {
   const preset = BOARD_PRESETS.myL;
+  const { upper, ...rules } = RULES[scale] || RULES.HO;
   return {
     version: 1,
-    name: 'My HO layout',
+    name: `My ${RULES[scale] ? scale : 'HO'} layout`,
+    scale: RULES[scale] ? scale : 'HO',
     units: 'in',
     board: { outline: preset.make(preset.fields), thickness: 0.75, color: '#c9a66b' },
     levels: [
       { id: 'L0', name: 'Lower level', elevation: 0, visible: true, color: '#3f6fb5' },
-      { id: 'L1', name: 'Upper level', elevation: 4, visible: true, color: '#b5523f' },
+      { id: 'L1', name: 'Upper level', elevation: upper, visible: true, color: '#b5523f' },
     ],
     activeLevel: 'L0',
-    settings: { minRadius: 18, maxGrade: 2.5, clearance: 3.5, carHeight: 3, deckThickness: 0.5, carLength: 8, maxEffGrade: 3, snap: true, grid: 1 },
+    settings: { ...rules, snap: true, grid: 1 },
     pieces: [],
     devices: [],
     scenery: [],
@@ -68,7 +76,7 @@ export function changed(what) { invalidate(); autosave(); emit(what); }
 
 // ---------- geometry cache ----------
 let cache = null;
-export function invalidate() { cache = null; }
+export function invalidate() { cache = null; setScale(state.project.scale || 'HO'); }
 
 export function pieceGeom(pc) {
   const g = buildGeometry(pc.kind, pc.params);
@@ -295,8 +303,8 @@ export function loadAutosave() {
   return false;
 }
 export function loadProject(obj) {
-  const base = newProject();
-  const P = { ...base, ...obj, settings: { ...base.settings, ...(obj.settings || {}) } };
+  const base = newProject(obj.scale === 'N' ? 'N' : 'HO');
+  const P = { ...base, ...obj, scale: base.scale, settings: { ...base.settings, ...(obj.settings || {}) } };
   P.pieces = P.pieces || []; P.devices = P.devices || []; P.scenery = P.scenery || [];
   // keep generated ids unique
   for (const arr of [P.pieces, P.devices, P.scenery]) for (const it of arr) {
@@ -307,4 +315,4 @@ export function loadProject(obj) {
   state.selection.clear(); state.target = null; state.lastAttach = null;
   invalidate();
 }
-export function resetProject() { begin(); loadProject(newProject()); changed(); }
+export function resetProject(scale = 'HO') { begin(); loadProject(newProject(scale)); changed(); }
