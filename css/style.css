@@ -86,7 +86,69 @@ summary { padding: 8px 10px; cursor: pointer; font-weight: 600; background: var(
 .sTags { display: flex; flex-wrap: wrap; gap: 4px; }
 .sTags span { font-size: 10.5px; background: #1d4a66; color: #cfeaff; border-radius: 10px; padding: 1px 7px; }
 
-#trainMsg { position: absolute; left: 12px; bottom: 12px; max-width: 460px; padding: 10px 12px; border-radius: 8px; background: rgba(20,24,30,0.92); border-left: 4px solid var(--warn); z-index: 2; }
+#trainMsg { position: absolute; left: 12px; bottom: 12px; z-index: 4; max-width: 460px; padding: 10px 12px; border-radius: 8px; background: rgba(20,24,30,0.92); border-left: 4px solid var(--warn); z-index: 2; }
 #trainMsg.derail { border-left-color: var(--err); }
 #trainMsg .tmTitle { font-weight: 700; margin-bottom: 4px; }
 #trainMsg .tmBtns { display: flex; gap: 6px; margin-top: 8px; }
+
+/* ---------- test-run trains dock ---------- */
+#trainDock { position: absolute; right: 10px; bottom: 10px; width: 360px; max-height: calc(100% - 20px); overflow-y: auto; z-index: 3;
+  background: rgba(24, 29, 35, 0.95); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; box-shadow: 0 6px 24px rgba(0,0,0,0.4); }
+.tdHead, .tdAddRow, .tdOpts, .tdTop, .tdCtl { display: flex; align-items: center; gap: 6px; }
+.tdHead { margin-bottom: 6px; }
+.tdAddRow select { flex: 1; min-width: 0; }
+.tdOpts { margin: 6px 0; flex-wrap: wrap; }
+.tdOpts .chk { margin-left: 0; }
+.tdGrow { flex: 1; }
+.tdRow { border-top: 1px solid var(--line); padding: 8px 0 6px; }
+.tdRow.wait .tdStatus { color: var(--warn); }
+.tdRow.bad .tdStatus { color: var(--err); font-weight: 600; }
+.tdConsist { color: var(--muted); font-size: 11px; }
+.tdStatus { color: var(--muted); font-size: 12px; margin: 4px 0; min-height: 16px; }
+.tdCtl input[type=range] { flex: 1; min-width: 60px; }
+.tdMph { width: 52px; text-align: right; font-variant-numeric: tabular-nums; }
+.tdDir { width: 34px; padding: 4px 0; }
+.tdStop { background: #5a1f1f; border-color: #8a2b2b; }
+#trainMsg { max-width: min(460px, calc(100% - 24px)); }
+
+/* ---------- touch ---------- */
+#plan, #view3d canvas { touch-action: none; }
+.drawerBtn { display: none; font-size: 16px; padding: 4px 10px; }
+#scrim { position: fixed; inset: 0; background: rgba(0,0,0,0.45); z-index: 19; }
+@media (pointer: coarse) {
+  button, select, input:not([type=checkbox]):not([type=range]):not([type=color]) { min-height: 36px; }
+  .item { min-height: 40px; }
+  .tdDir, .tdStop { min-width: 40px; }
+  input[type=range] { height: 32px; }
+  input[type=checkbox] { width: 20px; height: 20px; }
+}
+
+/* ---------- tablets and phones ---------- */
+html, body { height: 100%; height: 100dvh; }
+@media (max-width: 1100px) {
+  aside { width: 220px; } #right { width: 250px; }
+  #projName { width: 130px; }
+}
+@media (max-width: 900px) {
+  .drawerBtn { display: inline-block; flex-shrink: 0; }
+  #left, #right { position: fixed; top: 46px; bottom: 0; z-index: 20; width: min(320px, 86vw); transition: transform 0.22s ease; box-shadow: 0 0 30px rgba(0,0,0,0.5); }
+  #left { left: 0; transform: translateX(-105%); }
+  #right { right: 0; transform: translateX(105%); }
+  body.showLeft #left, body.showRight #right { transform: none; }
+  #topbar { gap: 6px; padding: 0 6px; }
+  .brandTxt { display: none; }
+  .btns { flex: 1; min-width: 0; scrollbar-width: none; }
+  .btns::-webkit-scrollbar { display: none; }
+  #toolbar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  #toolbar::-webkit-scrollbar { display: none; }
+  #toolbar > * { flex-shrink: 0; }
+  #views.v-split { flex-direction: column; }
+  #views.v-split #view2d { border-right: 0; border-bottom: 2px solid var(--line); }
+}
+@media (max-width: 600px) {
+  #projName, #units, .btns .sep { display: none; }
+  #trainDock { left: 6px; right: 6px; bottom: 6px; width: auto; max-height: 55%; }
+  #trainMsg { left: 6px; right: 6px; bottom: 6px; }
+  #status { gap: 8px; font-size: 11px; overflow: hidden; white-space: nowrap; }
+  #stMode { display: none; }
+}
