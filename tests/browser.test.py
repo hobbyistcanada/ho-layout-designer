@@ -33,12 +33,20 @@ with sync_playwright() as p:
         else:
             pg.click('#b3Train'); pg.wait_for_timeout(2500)
             pg.screenshot(path=f'{out}/s{i}-3d-train.png'); pg.click('#b3Train')
-    # N scale: New -> N, lay a Kato oval from the parts list, add a building and a tree, run a train in 3D
+    # N scale: the header HO | N switch on a sample (asks first), then New offers both scales
     pg.set_viewport_size({'width': 1500, 'height': 900})
-    pg.click('#viewSeg [data-view="2d"]'); pg.click('#bNew'); pg.wait_for_timeout(300)
+    pg.click('#viewSeg [data-view="2d"]')
+    pg.click('#scaleSeg [data-scale="N"]'); pg.wait_for_timeout(300)
+    asked = pg.locator('#modal:not(.hidden) .scalePick[data-scale="N"]').count()
+    pg.screenshot(path=f'{out}/n-switch.png')
+    pg.click('.scalePick[data-scale="N"]'); pg.wait_for_timeout(400)
+    pg.click('#bNew'); pg.wait_for_timeout(300)
+    offered = pg.locator('#modal:not(.hidden) .scalePick').count()
     pg.screenshot(path=f'{out}/n-new.png')
     pg.click('.scalePick[data-scale="N"]'); pg.wait_for_timeout(400)
-    tag = pg.locator('#scaleTag').inner_text()
+    tag = pg.locator('#scaleSeg button.on').inner_text()
+    print('scale switch: asked first', asked == 1, '| New offers', offered, 'scales')
+    if asked != 1 or offered != 2: errors.append('scale switch / New dialog missing')
     pg.click('#leftTabs [data-tab="track"]')
     kato = pg.locator('#trackList .item', has_text='Kato').count()
     for name in ['Kato straight 248 mm'] * 2 + ['Kato curve R282 mm (11.1") 45°'] * 4 + ['Kato straight 248 mm'] * 2 + ['Kato curve R282 mm (11.1") 45°'] * 4:

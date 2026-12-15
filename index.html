@@ -6,18 +6,33 @@
 <meta name="description" content="Free browser-based HO and N scale model railroad layout planner: track, grades, signals, scenery, 3D view and test-run trains.">
 <meta name="theme-color" content="#20262d">
 <title>HO &amp; N Layout Designer</title>
-<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/style.css?v=7">
+<!-- APP_VERSION: bump ?v= on every app file below (and on main.js at the end of the page) with
+     each release, so browsers never mix a cached old file with new ones. tests/version.test.mjs checks it. -->
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three/three.module.min.js",
-  "three/addons/": "./vendor/three/addons/"
+  "three/addons/": "./vendor/three/addons/",
+  "./js/catalog.js": "./js/catalog.js?v=7",
+  "./js/checks.js": "./js/checks.js?v=7",
+  "./js/editor2d.js": "./js/editor2d.js?v=7",
+  "./js/exporters.js": "./js/exporters.js?v=7",
+  "./js/geometry.js": "./js/geometry.js?v=7",
+  "./js/look3d.js": "./js/look3d.js?v=7",
+  "./js/main.js": "./js/main.js?v=7",
+  "./js/model.js": "./js/model.js?v=7",
+  "./js/realism.js": "./js/realism.js?v=7",
+  "./js/samples.js": "./js/samples.js?v=7",
+  "./js/trains.js": "./js/trains.js?v=7",
+  "./js/view3d.js": "./js/view3d.js?v=7"
 } }
 </script>
 </head>
 <body>
 <header id="topbar">
   <button id="bLeft" class="drawerBtn" title="Parts, control, scenery and board" aria-label="Show parts panel">☰</button>
-  <div class="brand">🚂 <span class="brandTxt">Layout Designer</span> <span id="scaleTag" class="scaleTag" title="HO scale (1:87.1, 16.5 mm gauge)">HO</span></div>
+  <div class="brand">🚂 <span class="brandTxt">Layout Designer</span></div>
+  <div class="seg scaleSeg" id="scaleSeg" title="Model scale: HO (1:87.1) or N (1:160)"><button data-scale="HO" class="on">HO</button><button data-scale="N">N</button></div>
   <input id="projName" title="Project name">
   <div class="btns">
     <button id="bNew" title="New project">New</button>
@@ -138,6 +153,6 @@
   </div>
 </div>
 
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js?v=7"></script>
 </body>
 </html>
