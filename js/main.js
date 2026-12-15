@@ -501,6 +501,8 @@ function wire() {
     if (sim.trains.length) { clearTrains(); v3d?.setCab(null); $('#b3Cab').classList.remove('on'); renderDock(); draw(); return; }
     newTrain(40); openDock();
   };
+  try { $('#b3Quality').value = localStorage.getItem('ho-layout-designer:quality') || 'auto'; } catch (e) { /* ignore */ }
+  $('#b3Quality').onchange = async (e) => { const m = await ensure3D(); m?.setQuality(e.target.value); };
   $('#b3Cab').onclick = () => {
     if (!v3d || !sim.trains.length) return;
     const on = !v3d.cabOn();
