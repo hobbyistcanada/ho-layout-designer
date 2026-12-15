@@ -5,6 +5,7 @@ import { ed, initEditor, draw, fitView, setMode, rotateSelection, toggleTurnout,
 import { runChecks, billOfMaterials, controlSchedule, toCSV } from './checks.js';
 import { sampleRoute, polyArea, toWorld, routeLen } from './geometry.js';
 import { SAMPLES } from './samples.js';
+import { planSVG, printPlan, printTemplates, templatePages, PAPERS, exportGLB, exportSTL } from './exporters.js';
 import { sim, CONSISTS, trackPose, overlapsOther, addTrain, removeTrain, clearTrains, stepTrains, setThrottle, setReverse, emergencyStop, clearHalt, scaleMph, sidings, MAX_MPH } from './trains.js';
 
 const $ = (s) => document.querySelector(s);
@@ -373,6 +374,45 @@ function table(rows) {
   return h('table', {}, h('tr', {}, cols.map((c) => h('th', {}, c))), rows.map((r) => h('tr', {}, cols.map((c) => h('td', {}, String(r[c] ?? ''))))));
 }
 
+// ---------------- downloads ----------------
+let paperPref = (() => { try { return localStorage.getItem('ho-layout-designer:paper') || (navigator.language === 'en-US' || navigator.language === 'en-CA' ? 'letter' : 'a4'); } catch (e) { return 'letter'; } })();
+function showDownloads() {
+  const P = state.project;
+  const selTrack = new Set([...state.selection].filter((id) => P.pieces.some((p) => p.id === id)));
+  const selScen = new Set([...state.selection].filter((id) => P.scenery.some((o) => o.id === id)));
+  const paper = h('select', { onchange: (e) => { paperPref = e.target.value; try { localStorage.setItem('ho-layout-designer:paper', paperPref); } catch (err) { /* ignore */ } count(); } },
+    Object.entries(PAPERS).map(([k, v]) => h('option', { value: k, selected: k === paperPref }, v.name)));
+  const onlySel = h('input', { type: 'checkbox', disabled: !selTrack.size, onchange: () => count() });
+  const pages = h('span', { class: 'hint' });
+  const count = () => { const t = templatePages(paperPref, onlySel.checked ? selTrack : null); pages.textContent = t && t.pages ? `${t.pages} sheet${t.pages > 1 ? 's' : ''}${t.landscape ? ', landscape' : ''} (empty sheets left out)` : 'No track to print'; };
+  count();
+  const busy = async (btn, fn) => { const txt = btn.textContent; btn.disabled = true; btn.textContent = 'Working…'; try { await fn(); } catch (e) { console.error(e); status('Export failed: ' + e.message); } btn.disabled = false; btn.textContent = txt; };
+  const blobDl = (blob, filename) => download({ url: URL.createObjectURL(blob), filename });
+  const row = (title, note, ...ctl) => h('div', { class: 'dlRow' }, h('div', {}, h('b', {}, title), h('div', { class: 'hint' }, note)), h('div', { class: 'dlCtl' }, ctl));
+  const btn = (label, fn) => { const b = h('button', {}, label); b.onclick = () => busy(b, fn); return b; };
+  const body = h('div', { class: 'dl' },
+    h('div', { class: 'row' }, 'Paper', paper),
+    h('h4', {}, 'Plan'),
+    row('Print the plan', 'The whole layout on one landscape sheet with a 1 ft grid, names, addresses and rail heights. Choose "Save as PDF" in the print dialog for a PDF.', btn('🖨 Print plan', () => { $('#modal').classList.add('hidden'); printPlan(paperPref); })),
+    row('Plan as SVG', 'Vector drawing at true size in inches: opens in Inkscape, Illustrator, LightBurn (laser-cut roadbed) or CAD.', btn('⬇ .svg', () => { const t = planSVG(); if (t) download({ text: t, filename: slug() + '-plan.svg', mime: 'image/svg+xml' }); })),
+    row('Plan picture', 'PNG image of the 2D plan as it is on screen.', btn('⬇ .png', () => download({ url: exportPNG(), filename: slug() + '-plan.png' }))),
+    h('h4', {}, 'Full-size templates (1:1)'),
+    row('Print 1:1 templates', 'Track at actual size with rails, ties, names and heights, tiled over sheets that overlap ½". Print at 100 % (Actual size), check the 1-inch square, tape the sheets together and lay them on the benchwork.',
+      h('label', { class: 'chk', title: selTrack.size ? '' : 'Select some track on the plan first' }, onlySel, ` selected track only${selTrack.size ? ` (${selTrack.size})` : ''}`), pages,
+      btn('🖨 Print templates', () => { const t = templatePages(paperPref, onlySel.checked ? selTrack : null); if (t && t.pages > 60 && !confirmSafe(`That is ${t.pages} sheets. Print them all?`)) return; $('#modal').classList.add('hidden'); printTemplates(paperPref, onlySel.checked ? selTrack : null); })),
+    h('h4', {}, '3D model'),
+    row('3D model (.glb)', 'The whole layout in 3D at true HO size, with colours and textures. Opens in Blender, SketchUp, Windows 3D Viewer, or on a web page.', btn('⬇ .glb', async () => { const m = await ensure3D(); if (!m) throw new Error('3D is not available in this browser'); blobDl(await exportGLB(m, m.THREE), slug() + '.glb'); })),
+    row('3D print file (.stl)', selScen.size ? `The ${selScen.size} selected building${selScen.size > 1 ? 's / scenery items' : ' / scenery item'} in millimetres, ready for your slicer.` : 'Tip: select a building (or a mountain) first to export just that, ready for your slicer. With nothing selected you get the whole layout in millimetres.', btn('⬇ .stl', async () => { const m = await ensure3D(); if (!m) throw new Error('3D is not available in this browser'); blobDl(await exportSTL(m, m.THREE, selScen), slug() + (selScen.size ? '-scenery' : '') + '.stl'); })),
+    h('h4', {}, 'Project & lists'),
+    row('Project file (.json)', 'Open it again later with Open…, or keep it on GitHub.', btn('⬇ .json', () => download({ text: JSON.stringify(P, null, 2), filename: slug() + '.json', mime: 'application/json' }))),
+    row('Lists (.csv)', 'For spreadsheets: parts to buy, wiring / addresses, siding lengths.',
+      btn('Parts', () => download({ text: toCSV(billOfMaterials()), filename: slug() + '-parts.csv', mime: 'text/csv' })),
+      btn('Control', () => download({ text: toCSV(controlSchedule()), filename: slug() + '-control.csv', mime: 'text/csv' })),
+      btn('Sidings', () => download({ text: toCSV(sidings().map((x) => ({ From: x.from, To: x.to, Type: x.type, 'Length in': x.length.toFixed(1), 'Usable in': x.usable.toFixed(1), Cars: x.cars }))), filename: slug() + '-sidings.csv', mime: 'text/csv' }))),
+  );
+  modal('Download & print', body);
+}
+
 function help() {
   modal('Quick guide', h('div', { class: 'help' }, h('ol', {},
     h('li', {}, 'Board tab: choose a shape preset (your 96×42 + 20×40 L is the default) or draw any outline.'),
@@ -462,6 +502,7 @@ function wire() {
   $('#bBom').onclick = () => { const rows = billOfMaterials(); modal('Parts list', table(rows), { text: toCSV(rows), filename: slug() + '-parts.csv', mime: 'text/csv' }); };
   $('#bSched').onclick = () => { const rows = controlSchedule(); modal('Control table – turnouts, signals & sensors', table(rows), { text: toCSV(rows), filename: slug() + '-control.csv', mime: 'text/csv' }); };
   $('#bHelp').onclick = help;
+  $('#bDownload').onclick = showDownloads;
   $('#tRotL').onclick = () => rotateSelection(15);
   $('#tRotR').onclick = () => rotateSelection(-15);
   $('#tFlip').onclick = () => flipLast();
