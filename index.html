@@ -6,25 +6,25 @@
 <meta name="description" content="Free browser-based HO and N scale model railroad layout planner: track, grades, signals, scenery, 3D view and test-run trains.">
 <meta name="theme-color" content="#20262d">
 <title>HO &amp; N Layout Designer</title>
-<link rel="stylesheet" href="css/style.css?v=7">
+<link rel="stylesheet" href="css/style.css?v=8">
 <!-- APP_VERSION: bump ?v= on every app file below (and on main.js at the end of the page) with
      each release, so browsers never mix a cached old file with new ones. tests/version.test.mjs checks it. -->
 <script type="importmap">
 { "imports": {
   "three": "./vendor/three/three.module.min.js",
   "three/addons/": "./vendor/three/addons/",
-  "./js/catalog.js": "./js/catalog.js?v=7",
-  "./js/checks.js": "./js/checks.js?v=7",
-  "./js/editor2d.js": "./js/editor2d.js?v=7",
-  "./js/exporters.js": "./js/exporters.js?v=7",
-  "./js/geometry.js": "./js/geometry.js?v=7",
-  "./js/look3d.js": "./js/look3d.js?v=7",
-  "./js/main.js": "./js/main.js?v=7",
-  "./js/model.js": "./js/model.js?v=7",
-  "./js/realism.js": "./js/realism.js?v=7",
-  "./js/samples.js": "./js/samples.js?v=7",
-  "./js/trains.js": "./js/trains.js?v=7",
-  "./js/view3d.js": "./js/view3d.js?v=7"
+  "./js/catalog.js": "./js/catalog.js?v=8",
+  "./js/checks.js": "./js/checks.js?v=8",
+  "./js/editor2d.js": "./js/editor2d.js?v=8",
+  "./js/exporters.js": "./js/exporters.js?v=8",
+  "./js/geometry.js": "./js/geometry.js?v=8",
+  "./js/look3d.js": "./js/look3d.js?v=8",
+  "./js/main.js": "./js/main.js?v=8",
+  "./js/model.js": "./js/model.js?v=8",
+  "./js/realism.js": "./js/realism.js?v=8",
+  "./js/samples.js": "./js/samples.js?v=8",
+  "./js/trains.js": "./js/trains.js?v=8",
+  "./js/view3d.js": "./js/view3d.js?v=8"
 } }
 </script>
 </head>
@@ -128,7 +128,7 @@
       <div id="trainDock" class="hidden" role="region" aria-label="Test-run trains">
         <div class="tdHead"><b>Test run</b><span class="tdGrow"></span><button id="tdClose" title="Hide">✕</button></div>
         <div class="tdAddRow"><select id="tdConsist" title="Train to add"></select><button id="tdAdd" title="Add a train on the selected track">+ Add train</button></div>
-        <div class="tdOpts"><label class="chk" title="Line turnouts for trailing moves automatically, as a dispatcher would"><input type="checkbox" id="tdAuto"> auto-throw turnouts</label><span class="tdGrow"></span><button id="tdSidings" title="How many cars fit on each siding">Siding lengths</button><button id="tdClear">Remove all</button></div>
+        <div class="tdOpts"><label class="chk" title="Line turnouts for trailing moves automatically, as a dispatcher would"><input type="checkbox" id="tdAuto"> auto-throw turnouts</label><label class="chk" title="Trains take every route in turn: turnouts switch ahead of the train (never under one), and a train backs out of a dead-end siding on its own. Includes auto-throw."><input type="checkbox" id="tdExplore"> explore all routes</label><span class="tdGrow"></span><button id="tdSidings" title="How many cars fit on each siding">Siding lengths</button><button id="tdClear">Remove all</button></div>
         <div id="tdEmpty" class="hint">Select a track on the plan, choose a train and press <b>Add train</b>. Then set its throttle.</div>
         <div id="tdList"></div>
       </div>
@@ -153,6 +153,6 @@
   </div>
 </div>
 
-<script type="module" src="js/main.js?v=7"></script>
+<script type="module" src="js/main.js?v=8"></script>
 </body>
 </html>

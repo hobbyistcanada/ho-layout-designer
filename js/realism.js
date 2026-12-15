@@ -393,9 +393,12 @@ const anaCache = new WeakMap();
 // Returns { issues:[{level,msg,at,id}], hazards: Map('id|route' -> [{d0,d1,type,msg,at,climb}]) }
 export function analyse() {
   const C = getCache();
+  // The train simulator asks for this on every move: re-check the settings/scenery key at most
+  // every 250 ms (stringifying a big scenery list each time cost ~1.5 ms per call).
+  const cached = anaCache.get(C), now = Date.now();
+  if (cached && now - cached.checked < 250) return cached.res;
   const key = JSON.stringify(state.project.settings) + JSON.stringify(state.project.scenery);
-  const cached = anaCache.get(C);
-  if (cached && cached.key === key) return cached.res;
+  if (cached && cached.key === key) { cached.checked = now; return cached.res; }
   const P = state.project, S = settings(), I = trackIndex();
   const issues = [], hz = new Map();
   const need = neededHeadroom(S);
@@ -525,7 +528,7 @@ export function analyse() {
 
   for (const list of hz.values()) list.sort((a, b) => a.d0 - b.d0);
   const res = { issues, hazards: hz };
-  anaCache.set(C, { key, res });
+  anaCache.set(C, { key, res, checked: Date.now() });
   return res;
 }
 

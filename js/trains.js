@@ -42,7 +42,7 @@ export const CONSISTS = [
 ];
 const COLORS = ['#c8102e', '#2b6cb0', '#2f855a', '#b7791f', '#6b46c1', '#c05621', '#2c7a7b'];
 
-export const sim = { trains: [], autoThrow: false, aspects: new Map(), redBy: new Map(), changedTurnouts: false, nextId: 1, aspectClock: 0 };
+export const sim = { trains: [], autoThrow: false, explore: false, visits: new Map(), aspects: new Map(), redBy: new Map(), redTurnout: new Map(), changedTurnouts: false, nextId: 1, aspectClock: 0 };
 
 onScale((S) => {
   const f = (F = S.f);
@@ -84,6 +84,7 @@ function trimTrail(t) {
 }
 // Swap ends: the rear of the train becomes the moving end
 function turnAround(t) {
+  t.lined?.clear(); // routes lined ahead no longer apply once the train runs the other way
   const T = t.head.trail;
   const r = walkBack(t, t.length);
   const nt = [];
@@ -155,7 +156,7 @@ export function overlapsOther(t) {
   return false;
 }
 export function removeTrain(t) { sim.trains = sim.trains.filter((x) => x !== t); updateAspects(); }
-export function clearTrains() { sim.trains = []; sim.aspects.clear(); sim.redBy.clear(); sim.nextId = 1; }
+export function clearTrains() { sim.trains = []; sim.aspects.clear(); sim.redBy.clear(); sim.visits.clear(); sim.nextId = 1; }
 export function setThrottle(t, mph) { t.throttle = Math.max(0, Math.min(MAX_MPH, mph)); if (t.halted?.kind === 'end') t.halted = null; }
 export function setReverse(t, rev) { t.reverse = !!rev; }
 export function emergencyStop(t) { t.throttle = 0; t.speed = 0; }
@@ -210,7 +211,7 @@ export const governs = (dv) => (dv.flip ? 1 : -1);
 // signal is red or the block ends at a bumper; otherwise green. Two-aspect and dwarf signals
 // show green for yellow.
 export function updateAspects() {
-  sim.aspects.clear(); sim.redBy.clear();
+  sim.aspects.clear(); sim.redBy.clear(); sim.redTurnout.clear();
   if (!sim.trains.length) return;
   const sigs = signalList();
   const occ = occupancy(null);
@@ -231,7 +232,8 @@ export function updateAspects() {
       }
       const o = occupiedAt(occ, p.pieceId, p.route, p.d);
       if (o) { red = true; by = o; break; }
-      if (ev?.kind === 'against' || ev?.kind === 'open') { red = true; break; }
+      if (ev?.kind === 'against') { red = true; sim.redTurnout.set(s.dev.id, { id: ev.id, route: ev.route }); break; }
+      if (ev?.kind === 'open') { red = true; break; }
       if (ev?.kind === 'end') { approach = true; break; }
     }
     res.set(s.dev.id, { red, approach, next });
@@ -260,8 +262,31 @@ function lookAhead(t, maxDist, occ, sigs) {
     for (const s of passed) {
       const a = sim.aspects.get(s.dev.id);
       if (a === 'Red' && sim.redBy.get(s.dev.id) === t) continue; // only this train is in the block (a loop with one signal)
+      // red only because a turnout in the block is set against the train: with auto-throw the
+      // dispatcher lines it (if no train is on it) and the signal clears
+      const tw = a === 'Red' && (sim.autoThrow || sim.explore) && sim.redTurnout.get(s.dev.id);
+      const tpc = tw && getCache().map.get(tw.id)?.pc;
+      if (tpc && !occ.some((o) => o.id === tpc.id) && !t.head.trail.some((sp) => sp.id === tpc.id)) {
+        tpc.state = tw.route; sim.changedTurnouts = true; updateAspects();
+        return lookAhead(t, maxDist, occ, sigs);
+      }
       if (a === 'Red') return { stopAt: run, why: `Waiting at red signal ${s.dev.props.name || ''}`.trim(), cap };
       if (a === 'Yellow' && cap == null) cap = APPROACH_MPH * MPH;
+    }
+    // Explore all routes: just before the train reaches the points of a turnout, set it to the
+    // next route in turn, so over a run every branch and siding gets visited. Never under a train.
+    if (sim.explore && from.id !== p.pieceId && p.dir > 0 && p.d < 1) {
+      const c = getCache().map.get(p.pieceId), pc = c?.pc;
+      if (pc && TURNOUT_KINDS.includes(pc.kind) && !(t.lined ||= new Map()).has(pc.id)) {
+        t.lined.set(pc.id, 'pending');
+        const free = !occ.some((o) => o.id === pc.id) && !t.head.trail.some((sp) => sp.id === pc.id);
+        if (free) {
+          const n = c.g.routes.length, last = sim.visits.has(pc.id) ? sim.visits.get(pc.id) : (pc.state || 0);
+          const next = (last + 1) % n;
+          sim.visits.set(pc.id, next);
+          if ((pc.state || 0) !== next) { pc.state = next; sim.changedTurnouts = true; updateAspects(); return lookAhead(t, maxDist, occ, sigs); }
+        }
+      }
     }
     const other = occupiedAt(occ, p.pieceId, p.route, p.d);
     if (other) return { stopAt: run, why: `Waiting: ${other.name} ahead`, cap };
@@ -269,7 +294,7 @@ function lookAhead(t, maxDist, occ, sigs) {
     if (ev?.kind === 'open') return { stopAt: run + 0.5, why: 'Stopped: the track ends here (no bumper)', cap, end: true };
     if (ev?.kind === 'against') {
       const pc = getCache().map.get(ev.id)?.pc;
-      if (sim.autoThrow && pc && !occupiedAt(occ, pc.id, pc.state || 0, 0) && !occ.some((o) => o.id === pc.id)) {
+      if ((sim.autoThrow || sim.explore) && pc && !occupiedAt(occ, pc.id, pc.state || 0, 0) && !occ.some((o) => o.id === pc.id)) {
         pc.state = ev.route; sim.changedTurnouts = true; updateAspects();
         continue;
       }
@@ -302,6 +327,11 @@ export function stepTrains(dt) {
         const allow = room > 0 ? Math.sqrt(2 * BRAKE * room) : 0;
         if (allow < target) { target = allow < 0.08 ? 0 : allow; t.wait = look.why; }
       }
+      // Explore all routes: at a bumper or the end of the track, pause, then back out
+      if (sim.explore && look.end && t.speed < 0.02 && target === 0) {
+        t.dwell = (t.dwell || 0) + dt;
+        if (t.dwell > 1.5) { t.dwell = 0; t.reverse = !t.reverse; t.wait = 'Exploring: backing out of the siding'; }
+      } else t.dwell = 0;
     }
     if (t.speed < target) t.speed = Math.min(target, t.speed + ACCEL * dt);
     else t.speed = Math.max(target, t.speed - BRAKE * dt);
@@ -311,7 +341,13 @@ export function stepTrains(dt) {
       const ev = moveTrain(t.head, t.speed * dt);
       t.odo = (t.odo || 0) + t.speed * dt;
       trimTrail(t);
-      if (ev?.kind === 'end') { t.head.dir *= -1; t.speed = 0; t.throttle = 0; t.halted = ev; }
+      if (sim.explore) exploreProgress(t);
+      if (t.lined) for (const [id, st] of t.lined) { // forget a lined turnout once the whole train has passed it
+        const on = t.head.trail.some((sp) => sp.id === id);
+        if (on) t.lined.set(id, 'on'); else if (st === 'on') t.lined.delete(id);
+      }
+      if (ev?.kind === 'end' && sim.explore) { t.speed = 0; t.reverse = !t.reverse; } // reached the bumper (a slow frame): back out
+      else if (ev?.kind === 'end') { t.head.dir *= -1; t.speed = 0; t.throttle = 0; t.halted = ev; }
       else if (ev) { halt(t, ev); events.push({ train: t, ev }); }
       else {
         const other = occupiedAt(occ, t.head.pieceId, t.head.route, t.head.d);
@@ -329,6 +365,23 @@ export function stepTrains(dt) {
       : 'Stopped';
   }
   return events;
+}
+// Explore all routes: if the train has run the length of all the track without finding a piece
+// or turnout route it hasn't been on, everything ahead in this direction is done; turn round so
+// sidings and turnouts that face the other way get visited too.
+function exploreProgress(t) {
+  const key = t.head.pieceId + ':' + t.head.route;
+  t.toured ||= new Set();
+  if (!t.toured.has(key)) { t.toured.add(key); t.lastNew = t.odo; return; }
+  const C = getCache();
+  if (!C.totalLen) {
+    C.totalLen = 0; C.branches = false;
+    for (const c of C.map.values()) { C.totalLen += c.g.routes[0]?.len || 0; if (TURNOUT_KINDS.includes(c.pc.kind)) C.branches = true; }
+  }
+  if (!C.branches) return; // a plain loop: nothing more to find
+  if (t.odo - (t.lastNew ?? 0) > C.totalLen + 2 * t.length && t.reverse === t.flipped) {
+    t.lastNew = t.odo; t.reverse = !t.reverse; t.wait = 'Exploring: turning round to try the other direction';
+  }
 }
 function halt(t, ev) { t.halted = ev; t.speed = 0; t.throttle = 0; }
 export function clearHalt(t) { t.halted = null; }

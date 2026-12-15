@@ -35,6 +35,9 @@ with sync_playwright() as p:
             pg.screenshot(path=f'{out}/s{i}-3d-train.png'); pg.click('#b3Train')
     # N scale: the header HO | N switch on a sample (asks first), then New offers both scales
     pg.set_viewport_size({'width': 1500, 'height': 900})
+    ex = pg.evaluate("() => { const c = document.querySelector('#tdExplore'); c.checked = true; c.dispatchEvent(new Event('change')); const a = document.querySelector('#tdAuto').checked; c.checked = false; c.dispatchEvent(new Event('change')); return a; }")
+    print('explore all routes: switches auto-throw on', ex)
+    if not ex: errors.append('explore checkbox not wired')
     pg.click('#viewSeg [data-view="2d"]')
     pg.click('#scaleSeg [data-scale="N"]'); pg.wait_for_timeout(300)
     asked = pg.locator('#modal:not(.hidden) .scalePick[data-scale="N"]').count()
