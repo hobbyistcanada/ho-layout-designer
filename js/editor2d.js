@@ -2,6 +2,7 @@
 import { state, getCache, begin, changed, invalidate, freeEndpoints, alignTo, slopeOut, nextGrade, pieceEndpoints, nearestTrack, routeSampleWorld, findItem, itemType, uid, emit } from './model.js';
 import { HO, DEVICE_BY_ID, SCENERY_BY_ID, TRACK_BY_ID, SPAN_SHAPES, buildGeometry } from './catalog.js';
 import { DEG, dist, distToSeg, sampleRoute, toWorld, toLocal, routeLen } from './geometry.js';
+import { sim, vehiclePoses, liveAspect } from './trains.js';
 
 export const ed = {
   canvas: null, ctx: null, s: 8, tx: 40, ty: 600,
@@ -19,11 +20,14 @@ export function initEditor(canvas) {
   ed.ctx = canvas.getContext('2d');
   const ro = new ResizeObserver(() => resize());
   ro.observe(canvas.parentElement);
-  canvas.addEventListener('mousedown', onDown);
-  window.addEventListener('mousemove', onMove);
-  window.addEventListener('mouseup', onUp);
+  // Pointer events cover mouse, pen and touch. Touch adds pinch-zoom (two fingers), double-tap
+  // (throw a turnout / add a board corner) and long-press (delete a board corner).
+  canvas.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+  window.addEventListener('pointercancel', onPointerUp);
   canvas.addEventListener('wheel', onWheel, { passive: false });
-  canvas.addEventListener('dblclick', onDbl);
+  canvas.addEventListener('dblclick', (e) => { if (performance.now() - touch.lastTouch > 800) onDbl(e); });
   canvas.addEventListener('contextmenu', onContext);
   resize();
 }
@@ -95,12 +99,12 @@ function hitScenery(pt) {
   return null;
 }
 function hitDevice(pt) {
-  const r = Math.max(0.7, 8 / ed.s);
+  const r = Math.max(0.7, (ed.touch ? 18 : 8) / ed.s);
   for (const d of state.project.devices) if (dist(devicePose(d), pt) < r) return d;
   return null;
 }
 function hitEndpoint(pt) {
-  const r = Math.max(0.6, 7 / ed.s);
+  const r = Math.max(0.6, (ed.touch ? 18 : 7) / ed.s);
   let best = null;
   for (const c of getCache().map.values()) {
     if (!visiblePiece(c.pc)) continue;
@@ -113,7 +117,7 @@ function hitEndpoint(pt) {
   return best;
 }
 function hitPiece(pt) {
-  const n = nearestTrack(pt, Math.max(HO.ballastW / 2, 6 / ed.s));
+  const n = nearestTrack(pt, Math.max(HO.ballastW / 2, (ed.touch ? 14 : 6) / ed.s));
   return n ? n.pc : null;
 }
 
@@ -122,6 +126,63 @@ function evPt(e) { const r = ed.canvas.getBoundingClientRect(); return { sx: e.c
 function snapGrid(p) {
   const g = state.project.settings.grid || 1;
   return { x: Math.round(p.x / g) * g, y: Math.round(p.y / g) * g };
+}
+
+// ---------- touch: pinch, double-tap, long-press ----------
+const touch = { pts: new Map(), pinch: null, lastTap: null, lastTouch: 0, press: null };
+function onPointerDown(e) {
+  ed.touch = e.pointerType === 'touch' || e.pointerType === 'pen';
+  if (e.pointerType === 'mouse') { onDown(e); return; }
+  touch.lastTouch = performance.now();
+  try { ed.canvas.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+  touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  clearTimeout(touch.press);
+  if (touch.pts.size === 2) {
+    // second finger: abandon any one-finger action and start pinch-zoom
+    const D = ed.drag;
+    if (D?.type === 'move' && D.moved) changed();
+    if (D?.type === 'vertex') changed('board');
+    ed.drag = null; ed.measure = null;
+    const [a, b] = [...touch.pts.values()];
+    const r = ed.canvas.getBoundingClientRect();
+    const mid = { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+    touch.pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, s: ed.s, world: S2W(mid.x, mid.y) };
+    return;
+  }
+  if (touch.pts.size > 2) return;
+  // double-tap
+  const now = performance.now(), L = touch.lastTap;
+  if (L && now - L.t < 350 && Math.hypot(e.clientX - L.x, e.clientY - L.y) < 30) { touch.lastTap = null; onDbl(e); return; }
+  touch.lastTap = { t: now, x: e.clientX, y: e.clientY };
+  // long-press = right-click (delete a board corner)
+  const start = { x: e.clientX, y: e.clientY, clientX: e.clientX, clientY: e.clientY, preventDefault() {} };
+  touch.press = setTimeout(() => { if (ed.mode === 'board') { ed.drag = null; onContext(start); } }, 550);
+  touch.pressAt = start;
+  onDown({ button: 0, clientX: e.clientX, clientY: e.clientY, shiftKey: false, altKey: false });
+}
+function onPointerMove(e) {
+  if (e.pointerType === 'mouse') { onMove(e); return; }
+  if (!touch.pts.has(e.pointerId)) return;
+  touch.pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (touch.pressAt && Math.hypot(e.clientX - touch.pressAt.x, e.clientY - touch.pressAt.y) > 8) clearTimeout(touch.press);
+  if (touch.pinch && touch.pts.size >= 2) {
+    const [a, b] = [...touch.pts.values()];
+    const r = ed.canvas.getBoundingClientRect();
+    const mid = { x: (a.x + b.x) / 2 - r.left, y: (a.y + b.y) / 2 - r.top };
+    ed.s = Math.min(120, Math.max(0.5, touch.pinch.s * Math.hypot(a.x - b.x, a.y - b.y) / touch.pinch.d));
+    // keep the point under the fingers fixed (zoom and pan together)
+    ed.tx = mid.x - touch.pinch.world.x * ed.s; ed.ty = mid.y + touch.pinch.world.y * ed.s;
+    draw(); return;
+  }
+  onMove(e);
+}
+function onPointerUp(e) {
+  if (e.pointerType === 'mouse') { onUp(e); return; }
+  if (!touch.pts.has(e.pointerId)) return;
+  touch.pts.delete(e.pointerId);
+  clearTimeout(touch.press);
+  if (touch.pinch) { if (touch.pts.size < 2) { touch.pinch = null; ed.drag = null; } return; }
+  onUp(e);
 }
 
 function onDown(e) {
@@ -139,7 +200,7 @@ function onDown(e) {
     ed.draft.push(q); draw(); return;
   }
   if (ed.mode === 'board') {
-    const vi = P.board.outline.findIndex((v) => dist(v, pt) < 8 / ed.s);
+    const vi = P.board.outline.findIndex((v) => dist(v, pt) < (ed.touch ? 20 : 8) / ed.s);
     if (vi >= 0) { begin(); ed.drag = { type: 'vertex', i: vi }; return; }
     ed.drag = { type: 'pan', sx, sy, tx: ed.tx, ty: ed.ty }; return;
   }
@@ -180,7 +241,7 @@ function onMove(e) {
   if (D?.type === 'vertex') { state.project.board.outline[D.i] = snapGrid(pt); invalidate(); draw(); return; }
   if (D?.type === 'move') {
     let dx = pt.x - D.from.x, dy = pt.y - D.from.y;
-    if (!D.moved && Math.hypot(dx, dy) * ed.s < 3) return;
+    if (!D.moved && Math.hypot(dx, dy) * ed.s < (ed.touch ? 8 : 3)) return;
     if (!D.moved) { begin(); D.moved = true; }
     for (const [id, st] of D.start) {
       const it = findItem(id); const t = itemType(id);
@@ -227,7 +288,7 @@ function onDbl(e) {
     const O = state.project.board.outline;
     for (let i = 0; i < O.length; i++) {
       const a = O[i], b = O[(i + 1) % O.length];
-      if (distToSeg(pt, a, b).d < 8 / ed.s) { begin(); O.splice(i + 1, 0, snapGrid(pt)); changed('board'); return; }
+      if (distToSeg(pt, a, b).d < (ed.touch ? 18 : 8) / ed.s) { begin(); O.splice(i + 1, 0, snapGrid(pt)); changed('board'); return; }
     }
     return;
   }
@@ -241,7 +302,7 @@ function onContext(e) {
   const { sx, sy } = evPt(e);
   const pt = S2W(sx, sy);
   const O = state.project.board.outline;
-  const vi = O.findIndex((v) => dist(v, pt) < 8 / ed.s);
+  const vi = O.findIndex((v) => dist(v, pt) < (ed.touch ? 20 : 8) / ed.s);
   if (vi >= 0 && O.length > 3) { begin(); O.splice(vi, 1); changed('board'); }
 }
 
@@ -338,11 +399,44 @@ function render() {
   for (const c of list) drawPiece(c);
   for (const o of P.scenery.filter((o) => !under(o))) drawScenery(o);
   for (const d of P.devices) drawDevice(d);
+  drawTrains();
   for (const c of list) drawEndpoints(c);
   if (ed.showIssues) drawIssues();
   drawOverlays();
   drawScaleBar();
 }
+
+// Test-run trains: each car as a rounded box along the track, the locomotive darker with a nose
+function drawTrains() {
+  const { ctx } = ed;
+  for (const t of sim.trains) {
+    for (const v of vehiclePoses(t)) {
+      const s = W2S(v);
+      const L = (v.len - 0.15) * ed.s, W = 1.47 * ed.s;
+      ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(-v.h * DEG);
+      ctx.fillStyle = v.type === 'loco' ? darker(t.color) : t.color;
+      ctx.strokeStyle = t.halted && t.halted.kind === 'derail' ? '#ff2a2a' : 'rgba(0,0,0,0.8)';
+      ctx.lineWidth = t.halted && t.halted.kind === 'derail' ? 3 : 1;
+      ctx.beginPath(); ctx.roundRect ? ctx.roundRect(-L / 2, -W / 2, L, W, Math.min(W / 3, 4)) : ctx.rect(-L / 2, -W / 2, L, W); ctx.fill(); ctx.stroke();
+      if (v.type === 'loco' && v.index === 0) { // headlight end
+        ctx.fillStyle = '#ffe9a8'; ctx.beginPath(); ctx.arc(L / 2 - W * 0.25, 0, Math.max(1.5, W * 0.18), 0, 7); ctx.fill();
+      }
+      ctx.restore();
+    }
+    const lead = vehiclePoses(t)[0];
+    if (lead && ed.s > 2) {
+      const s = W2S(lead);
+      ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3;
+      ctx.strokeText(t.name, s.x, s.y - 1.4 * ed.s - 4); ctx.fillText(t.name, s.x, s.y - 1.4 * ed.s - 4);
+    }
+    if (t.halted && t.halted.kind !== 'end' && t.halted.at) {
+      const s = W2S(t.halted.at);
+      ctx.strokeStyle = t.halted.kind === 'derail' ? '#ff2a2a' : '#ffb02d'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(s.x, s.y, Math.max(10, 2.2 * ed.s), 0, 7); ctx.stroke();
+    }
+  }
+}
+const darker = (hex) => { const n = parseInt(hex.slice(1), 16); const f = (v) => Math.round(v * 0.6); return `rgb(${f(n >> 16)},${f((n >> 8) & 255)},${f(n & 255)})`; };
 
 function drawGrid() {
   const { ctx, w, h } = ed;
@@ -519,7 +613,7 @@ function drawDevice(d) {
     // facing arrow
     const ax = s.x + Math.cos(p.h * DEG) * r * 1.8, ay = s.y - Math.sin(p.h * DEG) * r * 1.8;
     ctx.strokeStyle = cat.color; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(ax, ay); ctx.stroke();
-    const asp = { Red: '#ff3b3b', Yellow: '#ffd23b', Green: '#3bff6a' }[d.props.aspect] || '#fff';
+    const asp = { Red: '#ff3b3b', Yellow: '#ffd23b', Green: '#3bff6a' }[liveAspect(d) || d.props.aspect] || '#fff';
     ctx.fillStyle = asp; ctx.beginPath(); ctx.arc(s.x, s.y, r * 0.45, 0, Math.PI * 2); ctx.fill();
   } else {
     ctx.fillStyle = '#fff'; ctx.font = `bold ${Math.round(r)}px system-ui`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';

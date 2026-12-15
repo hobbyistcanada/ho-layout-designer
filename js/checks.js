@@ -79,6 +79,9 @@ export function runChecks() {
   // physics / civil-engineering realism (clearances, curve drag, kinks, S-curves, structures …)
   for (const i of realismIssues()) issues.push(i);
 
+  // reverse loops (track that turns a train back on itself shorts the rails under DCC/DC)
+  for (const i of reverseLoopIssues()) issues.push(i);
+
   // Devices not attached
   for (const d of P.devices) if (!d.pieceId) add('info', `${d.props?.name || d.type} is not on a track`, d, d.id);
 
@@ -126,4 +129,60 @@ export function toCSV(rows) {
   const cols = Object.keys(rows[0]);
   const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
   return [cols.join(','), ...rows.map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n');
+}
+
+// Reverse loops: give every piece a rail orientation (which rail is "left" running s→e). Joining
+// an e-end to an s-end keeps it, joining like ends flips it. A loop of joints that needs a piece
+// to be both ways round is a reversing section: the rails would short where it closes.
+// Insulated gaps in both rails (Control tab) split a piece; if the gaps break every such loop
+// the reversing section is isolated and only needs an auto-reverser.
+function polarityConflicts(useGaps) {
+  const C = getCache(), P = state.project;
+  const gapped = new Set();
+  if (useGaps) for (const d of P.devices) if (d.type === 'gap' && d.pieceId && (d.props?.rails || 'Both') === 'Both') gapped.add(d.pieceId);
+  const parent = new Map(), par = new Map();
+  const find = (n) => {
+    if (!parent.has(n)) { parent.set(n, n); par.set(n, 0); }
+    let p = parent.get(n);
+    if (p === n) return n;
+    const r = find(p);
+    par.set(n, par.get(n) ^ par.get(p));
+    parent.set(n, r);
+    return r;
+  };
+  const node = (c, ep) => {
+    const ref = ep.refs[0];
+    if (c.pc.kind === 'crossing') return c.pc.id + '|' + ref.route;
+    if (gapped.has(c.pc.id) && (c.pc.kind === 'straight' || c.pc.kind === 'curve')) return c.pc.id + '|' + ref.end;
+    return c.pc.id;
+  };
+  const conflicts = [];
+  const done = new Set();
+  for (const c of C.map.values()) {
+    if (c.pc.kind === 'turntable') continue;
+    c.eps.forEach((e, i) => {
+      const l = c.links[i];
+      if (!l) return;
+      const o = C.map.get(l.id);
+      if (!o || o.pc.kind === 'turntable') return;
+      const key = [c.pc.id + ':' + i, l.id + ':' + l.ep].sort().join('-');
+      if (done.has(key)) return;
+      done.add(key);
+      const oe = o.eps[l.ep];
+      const a = node(c, e), b = node(o, oe);
+      const rel = e.refs[0].end === oe.refs[0].end ? 1 : 0;
+      const ra = find(a), rb = find(b);
+      const pa = par.get(a), pb = par.get(b);
+      if (ra === rb) { if ((pa ^ pb) !== rel) conflicts.push({ at: { x: e.x, y: e.y, z: e.z }, id: c.pc.id }); return; }
+      parent.set(ra, rb); par.set(ra, pa ^ pb ^ rel);
+    });
+  }
+  return conflicts;
+}
+export function reverseLoopIssues() {
+  const raw = polarityConflicts(false);
+  if (!raw.length) return [];
+  const left = polarityConflicts(true);
+  if (left.length) return left.slice(0, 4).map((k) => ({ level: 'warn', msg: 'Reverse loop: the track turns back on itself (loop, wye or crossover back to the same line), so the rails short here. Isolate a reversing section with insulated gaps in both rails and wire it to an auto-reverser (DCC) or a DPDT switch (DC)', at: k.at, id: k.id }));
+  return [{ level: 'info', msg: 'Reversing section is isolated by rail gaps – wire it to an auto-reverser (DCC) or a DPDT switch (DC)', at: raw[0].at, id: raw[0].id }];
 }

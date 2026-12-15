@@ -2,9 +2,11 @@
 
 **Try it:** https://hobbyistcanada.github.io/ho-layout-designer/
 
-A free, browser-based planner for **HO scale (1:87.1)** model railroad layouts. Draw benchwork of any shape, lay generic sectional and flex track, stack multiple levels with grades, place signals and sensors, and check the result in 3D. There's nothing to install and no build step: it's plain HTML and JavaScript.
+A free, browser-based planner for **HO scale (1:87.1)** model railroad layouts. Draw benchwork of any shape, lay generic sectional and flex track, stack multiple levels with grades, place signals and sensors, check the result in 3D and give it a **test run with several trains**. It works with a mouse or a touch screen, on a desktop, tablet or phone. There's nothing to install and no build step: it's plain HTML and JavaScript, and it works offline once loaded.
 
 ![2D plan](docs/screenshot-2d.png)
+
+![Test run with two trains and live signals](docs/screenshot-trains.png)
 
 ## Features
 
@@ -20,7 +22,11 @@ A free, browser-based planner for **HO scale (1:87.1)** model railroad layouts. 
 | **Bridges** | Plate-girder bridge, through-truss bridge and timber trestle. Drop one on a track and it centres itself, lines up with the rails and takes the track's height; the 3D view draws abutments or trestle bents down to the ground instead of plain piers. |
 | **Realism checks** | Physics and civil-engineering rules of thumb: the tallest car must clear the **underside** of the deck or bridge above (car height + deck thickness), **effective grade** on curves (grade + 32/R curve drag, John Allen's rule), **vertical kinks** where the grade changes abruptly, **S-curves** without a car-length straight, parallel tracks closer than 2" (sideswipe), buildings / trees / portals / bridge abutments and trestle bents **fouling the track**, track running through water, floating buildings, tunnel mouths without portals and raised track with no room for supports. |
 | **Design checks** | Flags curves under your minimum radius, grades over your maximum, **too little vertical clearance** where levels cross, tracks overlapping at the same height, track running off the benchwork, open ends, and turnouts without an address. Click an issue to jump to it. |
-| **3D view** | Three.js scene with benchwork, ballast, ties, rails, sub-roadbed and **piers under raised track**, scenery and signals (lit by aspect). Orbit, top view, **night mode** (street lights glow), a **test train** that follows connections and turnout settings and **stops or derails where a real train would** (hits a low deck or structure, runs off an open end or a misaligned joint, runs through a turnout set against it, S-curve, vertical kink, curve too tight, stalls on a steep curved grade, drives into water) with a message and a marker, and a **cab ride** camera in which turnouts show which way they are set. Raised track stands on posts that never land on a lower track (two-post bents beside the track where needed, as on a real helix). Hills and mountains get **railway earthworks automatically**: tunnels are found along each run of track (daylight gaps under 16" are bored through, stubs under 10" opened out), a **portal** is placed at every mouth, rock is kept over every bore, cuttings with 63° rock sides stop at the portal face, and hillside track sits on an embankment instead of plywood. |
+| **3D view** | Three.js scene with benchwork, ballast, ties, rails, sub-roadbed and **piers under raised track**, scenery and signals (lit by aspect). Orbit, top view, **night mode** (street lights glow), **test trains** that follow connections and turnout settings and **stop or derail where a real train would** (hits a low deck or structure, runs off an open end or a misaligned joint, runs through a turnout set against it, S-curve, vertical kink, curve too tight, stalls on a steep curved grade, drives into water) with a message and a marker, and a **cab ride** camera for any train, in which turnouts show which way they are set. Raised track stands on posts that never land on a lower track (two-post bents beside the track where needed, as on a real helix). Hills and mountains get **railway earthworks automatically**: tunnels are found along each run of track (daylight gaps under 16" are bored through, stubs under 10" opened out), a **portal** is placed at every mouth, rock is kept over every bore, cuttings with 63° rock sides stop at the portal face, and hillside track sits on an embankment instead of plywood. |
+| **Test runs** | Open **🚂 Trains** in the 2D plan or the 3D view and add as many trains as you like: freight, passenger (85 ft coaches), local, light engine or a long 2-loco freight. Each has a **throttle in scale mph**, **forward / reverse** and an emergency stop, and speeds up and slows down with momentum. Trains stop by themselves (automatic train stop) at **red signals**, bumpers, the end of the track, turnouts set against them and **trains ahead**; "auto-throw turnouts" lines trailing turnouts for them. **Signals change live** with block occupancy (red when the block to the next signal is occupied or a turnout in it is against you, yellow when the next one is red). Derailments and collisions are marked where they happen, with *Show on plan* and *Re-rail & back up*. Ride in the cab of any train in 3D. |
+| **Siding lengths** | A table of every run between turnouts and every spur, with its usable length and how many 50 ft cars fit behind a locomotive (CSV export). |
+| **Reverse loops** | Finds track that turns trains back on themselves (balloon loops, wyes, crossovers back to the same line), which shorts the rails, and says where to add a reversing section. Insulated gaps in both rails on the loop turn the warning into a wiring note. |
+| **Touch & phones** | Pinch to zoom, drag to pan or move, tap to lay track, double-tap to throw a turnout, long-press to delete a board corner. On narrow screens the side panels slide in from ☰ and ⚙. |
 | **Parts list** | Counts of sectional pieces, flex track needed (with 10% waste), joiners, devices and scenery, exportable as CSV. |
 | **Files** | Autosaves in the browser. Save/Open `.json` projects you can keep in this repo. Export a PNG of the plan or the 3D view. Undo/redo (Ctrl+Z / Ctrl+Y). |
 
@@ -53,7 +59,7 @@ The app uses ES modules, so it has to be served over http (opening `index.html` 
 - **VS Code:** install the *Live Server* extension, right-click `index.html`, then *Open with Live Server*.
 - **Python:** run `python -m http.server 8000` in this folder and open http://localhost:8000.
 
-The 3D view loads three.js from the jsDelivr CDN, so it needs an internet connection. The 2D planner works offline.
+three.js (r170, MIT) is included in `vendor/three/`, so the whole app, 3D view included, is self-contained: copy the folder to any static host (GitHub Pages, Cloudflare Pages, a sub-folder of your own site) and it works. Nothing is loaded from other sites.
 
 ## Quick start
 
@@ -61,7 +67,7 @@ The 3D view loads three.js from the jsDelivr CDN, so it needs an internet connec
 2. **Track** tab: click *Straight 9"*. Its far end turns green. Keep clicking parts to extend the line. Click any red end to branch from there.
 3. To build an upper deck, add or select a level on the right, make it active, set *Laying grade* to +2%, and lay the ramp.
 4. **Control** tab: drop signals and sensors onto the track and give them addresses. Then open *Control table*.
-5. Switch to **3D view** and press *Test train*.
+5. Select a track, open **🚂 Trains**, press *Add train* and push the throttle up. Add a second train and watch the signals change. Switch to **3D view** and try the cab ride.
 
 ### Keyboard & mouse
 
@@ -77,6 +83,8 @@ The 3D view loads three.js from the jsDelivr CDN, so it needs an internet connec
 | Ctrl+Z / Ctrl+Y / Ctrl+S | Undo / Redo / Save |
 | Esc | Cancel placing and clear the attach point |
 | Wheel / drag empty / right-drag | Zoom / pan / pan |
+| Pinch / drag (touch) | Zoom / pan or move |
+| Double-tap / long-press (touch) | Throw a turnout / delete a board corner |
 
 ## Project structure
 
@@ -88,10 +96,12 @@ js/geometry.js      poses, arcs, sampling, intersections
 js/model.js         project state, track graph & connections, undo, autosave
 js/editor2d.js      canvas plan editor (snapping, laying, board editing)
 js/checks.js        design-rule checks, parts list, control table
-js/view3d.js        three.js scene, test train, cab ride
+js/view3d.js        three.js scene, trains, live signals, cab ride
+js/trains.js        test-run simulator: consists, throttle & momentum, reverse, train stop, signals, sidings
 js/main.js          panels, properties, files, keyboard, sample gallery
 js/samples.js       generated sample layouts (figure 8, spiral loop, helix)
 js/realism.js       physics / clearance / structure rules, support posts, terrain cuttings, train movement
+vendor/three/       three.js r170 + OrbitControls (bundled so the app needs no CDN)
 examples/           sample project files
 tests/              sample checks (Node) and a browser smoke test (Playwright)
 tools/              export-samples.mjs regenerates examples/*.json
@@ -104,7 +114,9 @@ node tests/samples.test.mjs        # builds every sample, runs all checks and te
 node tests/realism.test.mjs        # one deliberate fault per mini-layout: each must be caught
 node tests/scale.test.mjs          # every catalog object vs prototype dimensions at 1:87.1
 node tests/laying.test.mjs         # laying track on grades: auto-follow, easing, joints, snapping
-python3 tests/browser.test.py      # serves the app, loads each sample in Chrome, fails on JS errors
+node tests/trains.test.mjs         # test runs: momentum, reverse, bumpers, trains ahead, live signals, sidings
+node tests/reverseloop.test.mjs    # a balloon loop is flagged; rail gaps turn it into a wiring note
+python3 tests/browser.test.py      # serves the app, loads each sample in Chrome (2D, 3D, trains), then a phone: drawers, pinch, double-tap
 ```
 
 Units are inches internally (cm can be chosen for display). Track pieces are stored as a catalog id plus editable parameters, position, rotation, start height and grade, so the `.json` files stay small and are easy to compare in git.
@@ -112,14 +124,14 @@ Units are inches internally (cm can be chosen for display). Track pieces are sto
 ## Roadmap ideas
 
 - Helix generator (turns, radius and rise per turn, then auto-check clearance)
-- Easements (spiral transitions) on curves and an S-curve warning
-- Parallel-track spacing check (2" centres minimum in HO)
-- Auto-detect electrical blocks from gaps; wiring diagram and reverse-loop warning
+- Easements (spiral transitions) on curves
+- Auto-detect electrical blocks from gaps; wiring diagram
 - Image underlay to trace a room photo or an existing plan; room walls, aisles and reach-in distance
 - Printable 1:1 templates for turnouts and curves
 - JMRI panel export and a DCC-EX / Arduino sketch generator from the control table
 - Operations: industries, spots per siding and car-card generation
-- Longest-train-per-siding calculator
+- Share link that opens a layout in someone else's browser
+- Sound (engine, horn at crossings) during test runs
 
 ## License
 

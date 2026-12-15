@@ -2,19 +2,22 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Free browser-based HO scale model railroad layout planner: track, grades, signals, scenery, 3D view and test-run trains.">
+<meta name="theme-color" content="#20262d">
 <title>HO Layout Designer</title>
 <link rel="stylesheet" href="css/style.css">
 <script type="importmap">
 { "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  "three": "./vendor/three/three.module.min.js",
+  "three/addons/": "./vendor/three/addons/"
 } }
 </script>
 </head>
 <body>
 <header id="topbar">
-  <div class="brand">🚂 HO Layout Designer</div>
+  <button id="bLeft" class="drawerBtn" title="Parts, control, scenery and board" aria-label="Show parts panel">☰</button>
+  <div class="brand">🚂 <span class="brandTxt">HO Layout Designer</span></div>
   <input id="projName" title="Project name">
   <div class="btns">
     <button id="bNew" title="New project">New</button>
@@ -36,6 +39,7 @@
     </div>
     <button id="bHelp">?</button>
   </div>
+  <button id="bRight" class="drawerBtn" title="Properties, levels and checks" aria-label="Show properties panel">⚙</button>
   <input type="file" id="fileIn" accept=".json,application/json" hidden>
 </header>
 
@@ -87,6 +91,7 @@
       <button id="tDel" title="Delete (Del)">🗑</button>
       <span class="sep"></span>
       <button id="tFit" title="Fit board to view">⤢ Fit</button>
+      <button id="tTrains" title="Test-run trains: throttle, reverse, several trains, live signals">🚂 Trains</button>
       <label class="chk"><input type="checkbox" id="cElev" checked> elevations</label>
       <label class="chk"><input type="checkbox" id="cDim" checked> dim other levels</label>
       <label class="chk"><input type="checkbox" id="cSnap" checked> snap</label>
@@ -97,12 +102,19 @@
         <button id="b3Night">🌙 Night</button>
         <button id="b3Train">▶ Test train</button>
         <button id="b3Cab">🎥 Cab ride</button>
-        <input type="range" id="b3Speed" min="2" max="40" value="12" title="Train speed">
       </span>
     </div>
     <div id="views" class="v-2d">
       <div id="view2d"><canvas id="plan"></canvas></div>
-      <div id="view3d"><div id="no3d" class="hidden">3D view needs an internet connection to load three.js.</div><div id="trainMsg" class="hidden"></div></div>
+      <div id="view3d"><div id="no3d" class="hidden">The 3D view could not start (WebGL may be turned off in this browser).</div></div>
+      <div id="trainMsg" class="hidden"></div>
+      <div id="trainDock" class="hidden" role="region" aria-label="Test-run trains">
+        <div class="tdHead"><b>Test run</b><span class="tdGrow"></span><button id="tdClose" title="Hide">✕</button></div>
+        <div class="tdAddRow"><select id="tdConsist" title="Train to add"></select><button id="tdAdd" title="Add a train on the selected track">+ Add train</button></div>
+        <div class="tdOpts"><label class="chk" title="Line turnouts for trailing moves automatically, as a dispatcher would"><input type="checkbox" id="tdAuto"> auto-throw turnouts</label><span class="tdGrow"></span><button id="tdSidings" title="How many cars fit on each siding">Siding lengths</button><button id="tdClear">Remove all</button></div>
+        <div id="tdEmpty" class="hint">Select a track on the plan, choose a train and press <b>Add train</b>. Then set its throttle.</div>
+        <div id="tdList"></div>
+      </div>
     </div>
     <footer id="status"><span id="stCursor"></span><span id="stMode"></span><span id="stInfo"></span></footer>
   </div>
@@ -114,6 +126,7 @@
     <details><summary>Design rules</summary><div id="rules" class="props"></div></details>
   </aside>
 </main>
+<div id="scrim" class="hidden"></div>
 
 <div id="modal" class="hidden">
   <div class="dialog">

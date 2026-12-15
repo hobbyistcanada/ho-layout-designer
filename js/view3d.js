@@ -1,20 +1,20 @@
-// 3D preview with three.js: benchwork, track with grades & piers, scenery, devices, test train.
+// 3D preview with three.js: benchwork, track with grades & piers, scenery, devices, test-run trains.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { state, getCache, routeSampleWorld } from './model.js';
 import { HO } from './catalog.js';
 import { DEG, sampleRoute, toWorld, pointInPoly } from './geometry.js';
 import { devicePose } from './editor2d.js';
-import { supports, onTerrain, seated, groundAt, hillHeightFn, portalOpening, trestleBents, trestleSpread, moveTrain, autoPortals, TURNOUT_KINDS } from './realism.js';
+import { supports, onTerrain, seated, groundAt, hillHeightFn, portalOpening, trestleBents, trestleSpread, autoPortals, TURNOUT_KINDS } from './realism.js';
+import { sim, vehiclePoses, cabPose, liveAspect, VEHICLES } from './trains.js';
 
 // Heights above the subroadbed (inches): ballast/roadbed to 0.18, ties on top, code 83 rail
 const TIE_TOP = 0.18 + HO.tieDepth;
 export const RAIL_TOP = TIE_TOP + HO.rail;
-const LOCO_LEN = 7.7, CAR_LEN = 6.9; // 56 ft locomotive, 50 ft cars
 
 let renderer, scene, camera, controls, root, container, active = false, dirty = true;
-let hemi, sun, night = false, train = null, cab = false, clock = new THREE.Clock();
-const lampLights = [];
+let hemi, sun, night = false, cab = false, trainRoot;
+const lampLights = [], sigLamps = [];
 
 // model (x, y, z-elevation) -> three (x, z, -y)
 const V = (x, y, z) => new THREE.Vector3(x, z, -y);
@@ -38,7 +38,8 @@ export function init3D(el) {
   sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
   scene.add(hemi, sun, sun.target);
   root = new THREE.Group();
-  scene.add(root);
+  trainRoot = new THREE.Group();
+  scene.add(root, trainRoot);
   new ResizeObserver(resize).observe(el);
   resize();
   loop();
@@ -58,10 +59,10 @@ export function markDirty() { dirty = true; if (active) rebuild(); }
 
 function loop() {
   requestAnimationFrame(loop);
-  const dt = Math.min(0.05, clock.getDelta());
   if (!active) return;
-  if (train) stepTrain(dt);
-  if (!cab) controls.update();
+  syncTrains();
+  updateSignals();
+  if (cab) placeCab(); else controls.update();
   renderer.render(scene, camera);
 }
 
@@ -91,9 +92,8 @@ export function resetCamera(top = false) {
 
 function rebuild() {
   dirty = false;
-  if (train) train.mesh.forEach((m) => root.remove(m));
   clear(root);
-  lampLights.length = 0;
+  lampLights.length = 0; sigLamps.length = 0;
   const P = state.project;
   if (P.board.outline.length < 3) return;
   const b = bbox();
@@ -109,7 +109,6 @@ function rebuild() {
   for (const d of P.devices) buildDevice(d);
   applyLighting();
   if (!camera.userData.placed) { resetCamera(); camera.userData.placed = true; }
-  if (train) { train.mesh.forEach((m) => root.add(m)); if (train.marker) root.add(train.marker); }
 }
 
 function buildBoard(B) {
@@ -446,7 +445,9 @@ function buildDevice(d) {
     add(new THREE.BoxGeometry(0.35, heads * 0.32 + 0.1, 0.35), mat('#111'), p.x, p.y, H + (heads * 0.32) / 2);
     cols.forEach((cn, i) => {
       const col = { Red: '#ff2020', Yellow: '#ffcc00', Green: '#20ff60' }[cn];
-      add(new THREE.SphereGeometry(0.1, 10, 8), lit(col, d.props.aspect === cn), p.x + Math.cos(p.h * DEG) * 0.19, p.y + Math.sin(p.h * DEG) * 0.19, H + 0.2 + (heads - 1 - i) * 0.32);
+      const on = (liveAspect(d) || d.props.aspect) === cn;
+      const mesh = add(new THREE.SphereGeometry(0.1, 10, 8), lit(col, on), p.x + Math.cos(p.h * DEG) * 0.19, p.y + Math.sin(p.h * DEG) * 0.19, H + 0.2 + (heads - 1 - i) * 0.32);
+      sigLamps.push({ dev: d, cn, col, mesh, on });
     });
   } else if (d.type === 'gate') {
     add(new THREE.CylinderGeometry(0.08, 0.08, 2.2, 8), mat('#eee'), p.x, p.y, 1.1);
@@ -477,99 +478,91 @@ function applyLighting() {
 }
 export function setNight(v) { night = v; applyLighting(); }
 
-// ---------- test train ----------
-export function startTrain() {
-  const P = state.project;
-  const sel = [...state.selection].find((id) => P.pieces.some((p) => p.id === id));
-  const pc = P.pieces.find((p) => p.id === sel) || P.pieces[0];
-  if (!pc) return false;
-  stopTrain();
-  const colors = ['#c8102e', '#2b4c7e', '#2b7e4c', '#7e6a2b'];
-  // HO-scale rolling stock (prototype): 56 ft road diesel and 50 ft cars, 10'8" wide,
-  // car floor ~3'6" and roof ~15' above the rail, trucks under each end
-  const mesh = colors.map((col, i) => {
-    const g = new THREE.Group();
-    const L = i ? CAR_LEN : LOCO_LEN, W = 1.47;
-    const body = new THREE.Mesh(new THREE.BoxGeometry(i ? L : L - 1.6, 2.07 - 0.5, W), mat(col));
-    body.position.set(i ? 0 : -0.8, 0.5 + (2.07 - 0.5) / 2, 0); body.castShadow = true; g.add(body);
-    if (!i) { // cab at the front of the hood unit, slightly taller, dark windows
-      const cab = new THREE.Mesh(new THREE.BoxGeometry(1.6, 2.12 - 0.5, W), mat('#222'));
-      cab.position.set(L / 2 - 0.8, 0.5 + (2.12 - 0.5) / 2, 0); g.add(cab);
-    }
-    for (const sx of [-1, 1]) {
-      const truck = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.42, HO.gauge + 0.25), mat('#1b1b1b'));
-      truck.position.set(sx * (L / 2 - 1.1), 0.24, 0); g.add(truck);
-    }
-    root.add(g); return g;
-  });
-  train = { pieceId: pc.id, route: TURNOUT_KINDS.includes(pc.kind) ? pc.state || 0 : 0, d: 0, dir: 1, speed: 12, mesh, hist: [], odo: 0, curv: null, straight: Infinity, halted: null };
-  // string the cars out along the track behind the locomotive (not stacked on it)
-  train.hist.push({ ...routeSampleWorld(pc, train.route, 0), odo: 0 });
-  const probe = { pieceId: pc.id, route: train.route, d: 0, dir: -1, curv: null, straight: Infinity };
-  const back = [];
-  for (let k = 1; k <= 80; k++) {
-    // placement only: follow the track geometry behind the engine (no hazards / turnout rules)
-    const flipped = probe.dir;
-    moveTrain(probe, 0.5, { geomOnly: true });
-    if (probe.dir !== flipped) break; // reached a bumper behind: the rest of the cars stop there
-    const w = routeSampleWorld(getCache().map.get(probe.pieceId).pc, probe.route, probe.d);
-    back.push({ ...w, h: w.h + (probe.dir < 0 ? 0 : 180), odo: -k * 0.5 });
-  }
-  train.hist.push(...back);
-  return true;
-}
-export function stopTrain() { if (train) { train.mesh.forEach((m) => root.remove(m)); if (train.marker) root.remove(train.marker); } train = null; cab = false; }
-let trainListener = () => {};
-export function onTrainEvent(fn) { trainListener = fn; }
-export function trainHalted() { return train?.halted || null; }
-export function trainRunning() { return !!train; }
-export function setCab(v) { cab = v && !!train; if (!cab) resetCamera(); }
-export function setSpeed(v) { if (train) train.speed = v; }
+// ---------- test-run trains (state and movement live in trains.js) ----------
+const trainMeshes = new Map(); // train -> { cars: [Group], marker }
+let cabTrain = null;
 
-function stepTrain(dt) {
-  if (train.halted) { if (cab) placeCab(); return; }
-  // moveTrain follows connections and turnout settings and reports anything a real train
-  // couldn't get past: derailments, collisions with structures, stalls on steep grades …
-  const ev = moveTrain(train, train.speed * dt);
-  const c = getCache().map.get(train.pieceId);
-  if (!c) return stopTrain();
-  const pc = c.pc;
-  const w = routeSampleWorld(pc, train.route, train.d);
-  const h = w.h + (train.dir < 0 ? 180 : 0);
-  train.odo += train.speed * dt;
-  train.hist.unshift({ x: w.x, y: w.y, z: w.z, h, odo: train.odo });
-  if (train.hist.length > 4000) train.hist.length = 4000;
-  train.mesh.forEach((m, i) => {
-    // centre of each vehicle along the track: loco, then cars, with ~2 ft between couplers
-    const target = train.odo - (i ? LOCO_LEN / 2 + 0.3 + CAR_LEN / 2 + (i - 1) * (CAR_LEN + 0.3) : 0);
-    const hp = train.hist.find((q) => q.odo <= target) || train.hist[train.hist.length - 1];
-    m.position.copy(V(hp.x, hp.y, hp.z + RAIL_TOP));
-    m.rotation.y = hp.h * DEG;
-  });
-  train.cabPose = { x: w.x, y: w.y, z: w.z, h };
-  if (ev && ev.kind !== 'end') haltTrain(ev); // after positioning, so the derailed cars stay tipped
-  if (cab) placeCab();
+function vehicleMesh(type, color) {
+  const g = new THREE.Group();
+  const L = VEHICLES[type].len, W = 1.47, body = mat(color), dark = mat('#1b1b1b');
+  const box = (l, h, w, x, y, m) => { const b = new THREE.Mesh(new THREE.BoxGeometry(l, h, w), m); b.position.set(x, y, 0); b.castShadow = true; g.add(b); return b; };
+  // prototype: car floor ~3'6" (0.5") and roof ~15' (2.07") above the rail
+  if (type === 'loco') {
+    box(L - 1.6, 1.57, W * 0.92, -0.8, 0.5 + 0.785, body); // long hood
+    box(1.6, 1.62, W, L / 2 - 0.8, 0.5 + 0.81, mat('#222')); // cab
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 6), new THREE.MeshStandardMaterial({ color: '#fff6c8', emissive: '#fff2a0', emissiveIntensity: 1.5 }));
+    lamp.position.set(L / 2 + 0.02, 1.7, 0); g.add(lamp);
+  } else if (type === 'tank') {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, L - 0.4, 16), mat('#2a2a2a'));
+    c.rotation.z = Math.PI / 2; c.position.set(0, 1.2, 0); c.castShadow = true; g.add(c);
+    box(L - 0.2, 0.15, W, 0, 0.5, dark);
+    const band = new THREE.Mesh(new THREE.CylinderGeometry(0.64, 0.64, 0.6, 16), body); band.rotation.z = Math.PI / 2; band.position.set(0, 1.2, 0); g.add(band);
+  } else if (type === 'flat') {
+    box(L, 0.2, W, 0, 0.6, body);
+  } else if (type === 'coach') {
+    box(L, 1.57, W, 0, 0.5 + 0.785, body);
+    for (const sz of [-1, 1]) { const w = new THREE.Mesh(new THREE.BoxGeometry(L - 1.4, 0.32, 0.02), mat('#20262e')); w.position.set(0, 1.55, sz * (W / 2 + 0.01)); g.add(w); }
+    box(L - 0.3, 0.12, W * 0.9, 0, 2.13, mat('#555'));
+  } else if (type === 'caboose') {
+    box(L - 0.6, 1.4, W, 0, 0.5 + 0.7, body);
+    box(1.4, 0.45, W * 0.8, 0, 2.1 + 0.22, body);
+  } else { // box & hopper
+    box(L, type === 'hopper' ? 1.45 : 1.57, W, 0, 0.5 + (type === 'hopper' ? 0.725 : 0.785), body);
+    if (type === 'hopper') for (const sx of [-1, 0, 1]) box(1.0, 0.4, W * 0.7, sx * L / 3, 0.45, body);
+  }
+  for (const sx of [-1, 1]) box(1.0, 0.42, HO.gauge + 0.25, sx * (L / 2 - 1.1), 0.24, dark); // trucks
+  g.rotation.order = 'YZX';
+  return g;
 }
+
+function syncTrains() {
+  for (const [t, m] of trainMeshes) if (!sim.trains.includes(t)) { m.cars.forEach((c) => trainRoot.remove(c)); if (m.marker) trainRoot.remove(m.marker); trainMeshes.delete(t); }
+  for (const t of sim.trains) {
+    let m = trainMeshes.get(t);
+    if (!m) { m = { cars: t.vehicles.map((type) => vehicleMesh(type, t.color)), marker: null }; m.cars.forEach((c) => trainRoot.add(c)); trainMeshes.set(t, m); }
+    const derail = t.halted?.kind === 'derail';
+    for (const p of vehiclePoses(t)) {
+      const g = m.cars[p.index];
+      g.position.copy(V(p.x, p.y, p.z + RAIL_TOP));
+      // derailments tip the leading cars off the rails
+      const lead = t.flipped ? t.vehicles.length - 1 - p.index : p.index;
+      const tip = derail && lead < 2 ? (lead ? -0.25 : 0.45) : 0;
+      g.rotation.set(tip, p.h * DEG, p.pitch);
+      if (tip) g.position.y -= 0.3;
+    }
+    const want = t.halted && t.halted.kind !== 'end' && t.halted.at;
+    if (want && !m.marker) {
+      const col = derail ? '#ff2a2a' : '#ffb02d';
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.18, 8, 32), new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 1.2 }));
+      ring.rotation.x = Math.PI / 2;
+      ring.position.copy(V(t.halted.at.x, t.halted.at.y, (t.halted.at.z || 0) + 0.5));
+      m.marker = ring; trainRoot.add(ring);
+    } else if (!want && m.marker) { trainRoot.remove(m.marker); m.marker = null; }
+  }
+  if (cab && !sim.trains.includes(cabTrain)) { cab = false; cabTrain = null; resetCamera(); }
+}
+
+// Signals show their live aspect while trains are running
+function updateSignals() {
+  for (const L of sigLamps) {
+    const on = (liveAspect(L.dev) || L.dev.props.aspect) === L.cn;
+    if (L.on === on) continue;
+    L.on = on;
+    L.mesh.material.color.set(on ? L.col : '#222');
+    L.mesh.material.emissive.set(on ? L.col : '#000');
+    L.mesh.material.emissiveIntensity = on ? 2 : 0;
+  }
+}
+
+export function setCab(t) { cabTrain = t || null; cab = !!t; if (!cab) resetCamera(); }
+export function cabOn() { return cab; }
 
 function placeCab() {
-  const p = train.cabPose;
+  const p = cabTrain && cabPose(cabTrain);
   if (!p) return;
   const fwd = V(Math.cos(p.h * DEG), Math.sin(p.h * DEG), 0);
-  camera.position.copy(V(p.x, p.y, p.z + RAIL_TOP + 1.75)).addScaledVector(fwd, 3.2); // engineer's eye ~12'8" above rail
+  camera.position.copy(V(p.x, p.y, p.z + RAIL_TOP + 1.75)).addScaledVector(fwd, 0.4); // engineer's eye ~12'8" above rail
   camera.lookAt(camera.position.clone().add(fwd.multiplyScalar(10)).add(new THREE.Vector3(0, -0.4, 0)));
-}
-
-// Stop the train where the problem is. Derailments tip the leading cars off the rails.
-function haltTrain(ev) {
-  train.halted = ev;
-  if (ev.kind === 'derail') {
-    train.mesh.slice(0, 2).forEach((m, i) => { m.rotation.z = (i ? -0.25 : 0.45); m.rotation.x = i ? 0.15 : -0.3; m.position.y -= 0.3; m.position.x += 0.6 * (i ? -1 : 1); });
-  }
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.18, 8, 32), new THREE.MeshStandardMaterial({ color: ev.kind === 'derail' ? '#ff2a2a' : '#ffb02d', emissive: ev.kind === 'derail' ? '#ff2a2a' : '#ffb02d', emissiveIntensity: 1.2 }));
-  ring.rotation.x = Math.PI / 2;
-  ring.position.copy(V(ev.at.x, ev.at.y, (ev.at.z || 0) + 0.5));
-  train.marker = ring; root.add(ring);
-  trainListener(ev);
 }
 
 // Point the camera from `eye` at `target` (model coords {x,y,z}); used for inspection and tests
@@ -579,6 +572,5 @@ export function lookAt(eye, target) {
   camera.position.copy(V(eye.x, eye.y, eye.z));
   controls.update();
 }
-export function trainPose() { return train?.cabPose || null; }
 
 export function snapshot3D() { return renderer.domElement.toDataURL('image/png'); }

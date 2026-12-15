@@ -5,6 +5,7 @@ import { ed, initEditor, draw, fitView, setMode, rotateSelection, toggleTurnout,
 import { runChecks, billOfMaterials, controlSchedule, toCSV } from './checks.js';
 import { sampleRoute, polyArea, toWorld, routeLen } from './geometry.js';
 import { SAMPLES } from './samples.js';
+import { sim, CONSISTS, trackPose, overlapsOther, addTrain, removeTrain, clearTrains, stepTrains, setThrottle, setReverse, emergencyStop, clearHalt, scaleMph, sidings, MAX_MPH } from './trains.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -257,20 +258,91 @@ function renderBoardInfo() {
   $('#boardInfo').textContent = `${B.outline.length} corners · area ${(a / 144).toFixed(1)} sq ft (${(a * 6.4516 / 10000).toFixed(2)} m²)`;
 }
 
-// ---------------- test train messages ----------------
-function showTrainEvent(ev) {
+// ---------------- test-run trains ----------------
+function showTrainEvent(t, ev) {
   const box = $('#trainMsg');
   const derail = ev.kind === 'derail';
   box.className = derail ? 'derail' : 'stop';
   box.innerHTML = '';
   box.append(
-    h('div', { class: 'tmTitle' }, derail ? '⚠ Derailed / collision' : '⛔ Train stopped'),
+    h('div', { class: 'tmTitle' }, (derail ? '⚠ Derailed / collision' : '⛔ Train stopped') + ` – ${t.name}`),
     h('div', {}, ev.msg),
     h('div', { class: 'tmBtns' },
-      h('button', { onclick: () => { setView('split'); setTimeout(() => { centerOn(ev.at); if (ev.id) { state.selection = new Set([ev.id]); renderProps(); } draw(); }, 80); } }, 'Show on plan'),
-      h('button', { onclick: () => { box.className = 'hidden'; v3d?.stopTrain(); $('#b3Train').textContent = '▶ Test train'; $('#b3Cab').classList.remove('on'); } }, 'Clear train')),
+      h('button', { onclick: () => { if (view === '3d') setView('split'); setTimeout(() => { centerOn(ev.at); if (ev.id) { state.selection = new Set([ev.id]); renderProps(); } draw(); }, 80); } }, 'Show on plan'),
+      h('button', { title: 'Put the train back on the rails and back it away', onclick: () => { box.className = 'hidden'; clearHalt(t); setReverse(t, !t.flipped); setThrottle(t, 15); renderDock(); } }, 'Re-rail & back up'),
+      h('button', { onclick: () => { box.className = 'hidden'; removeTrain(t); renderDock(); draw(); } }, 'Remove train')),
   );
-  status((derail ? 'Train derailed: ' : 'Train stopped: ') + ev.msg);
+  status(`${t.name} ${derail ? 'derailed' : 'stopped'}: ${ev.msg}`);
+  renderDock();
+}
+
+// Where a new train goes: the selected track, else the selected track end, else the first track
+function trainSpot() {
+  const P = state.project;
+  const id = [...state.selection].find((x) => P.pieces.some((p) => p.id === x)) || state.target?.pieceId;
+  return { pieceId: id || P.pieces.find((p) => p.kind !== 'turntable')?.id };
+}
+function newTrain(throttle = 0) {
+  if (!state.project.pieces.length) { status('Lay some track first.'); return null; }
+  const t = addTrain({ ...trainSpot(), consist: $('#tdConsist').value, throttle });
+  if (t && overlapsOther(t)) { removeTrain(t); status('That track is taken by another train – select an empty track first.'); return null; }
+  renderDock(); draw();
+  return t;
+}
+function openDock(v = true) { $('#trainDock').classList.toggle('hidden', !v); $('#tTrains').classList.toggle('on', v); }
+
+const rows = new Map();
+function renderDock() {
+  const list = $('#tdList');
+  list.innerHTML = ''; rows.clear();
+  $('#tdEmpty').classList.toggle('hidden', sim.trains.length > 0);
+  $('#b3Train').textContent = sim.trains.length ? '■ Stop trains' : '▶ Test train';
+  for (const t of sim.trains) {
+    const st = h('div', { class: 'tdStatus' }, t.status);
+    const mph = h('span', { class: 'tdMph' }, `${t.throttle} mph`);
+    const slider = h('input', { type: 'range', min: 0, max: MAX_MPH, step: 1, value: t.throttle, 'aria-label': `${t.name} throttle`, oninput: (e) => { setThrottle(t, +e.target.value); mph.textContent = `${t.throttle} mph`; } });
+    const dirBtn = (rev, label, title) => h('button', { class: 'tdDir' + (t.reverse === rev ? ' on' : ''), title, onclick: () => { setReverse(t, rev); renderDock(); } }, label);
+    const row = h('div', { class: 'tdRow' + (t.halted && t.halted.kind !== 'end' ? ' bad' : '') },
+      h('div', { class: 'tdTop' },
+        h('span', { class: 'dot', style: `background:${t.color}` }, String(t.id)),
+        h('b', {}, t.name), h('span', { class: 'tdConsist' }, CONSISTS.find((c) => c.id === t.consist)?.name.split(':')[0] || ''),
+        h('span', { class: 'tdGrow' }),
+        h('button', { title: 'Cab ride (3D view)', class: v3d?.cabOn() && cabTrain === t ? 'on' : '', onclick: async () => { if (view === '2d') await setView('3d'); const m = await ensure3D(); if (!m) return; const on = !(m.cabOn() && cabTrain === t); cabTrain = on ? t : null; m.setCab(cabTrain); $('#b3Cab').classList.toggle('on', on); renderDock(); } }, '🎥'),
+        h('button', { title: 'Remove this train', onclick: () => { removeTrain(t); renderDock(); draw(); } }, '✕')),
+      st,
+      h('div', { class: 'tdCtl' }, dirBtn(true, '◀', 'Reverse'), dirBtn(false, '▶', 'Forward'), slider, mph,
+        h('button', { class: 'tdStop', title: 'Emergency stop', onclick: () => { emergencyStop(t); slider.value = 0; mph.textContent = '0 mph'; } }, '■')),
+    );
+    rows.set(t, { st, row });
+    list.append(row);
+  }
+}
+let cabTrain = null;
+function updateDock() {
+  for (const [t, r] of rows) {
+    if (r.st.textContent !== t.status) r.st.textContent = t.status;
+    r.row.classList.toggle('bad', !!(t.halted && t.halted.kind !== 'end'));
+    r.row.classList.toggle('wait', !!t.wait);
+  }
+}
+function showSidings() {
+  const list = sidings().map((s) => ({ From: s.from, To: s.to, Type: s.type, Length: fmt(s.length), Usable: fmt(s.usable), 'Cars (50 ft) + loco': s.cars }));
+  modal('Siding lengths', h('div', {}, h('div', { class: 'hint' }, 'Every run of track between turnouts or ending at a bumper. "Usable" leaves room at the turnout clearance points; the last column is how many 50 ft cars fit behind one 56 ft locomotive.'), table(list)),
+    { text: toCSV(list), filename: slug() + '-sidings.csv', mime: 'text/csv' });
+}
+
+// One clock drives every train, whichever view is showing
+let simLast = 0, dockClock = 0;
+function simLoop(now) {
+  requestAnimationFrame(simLoop);
+  const dt = simLast ? Math.min(0.05, (now - simLast) / 1000) : 0;
+  simLast = now;
+  if (!sim.trains.length || !dt) return;
+  for (const e of stepTrains(dt)) showTrainEvent(e.train, e.ev);
+  if (sim.changedTurnouts) { sim.changedTurnouts = false; v3d?.markDirty(); }
+  if (view !== '3d') draw();
+  dockClock -= dt;
+  if (dockClock <= 0) { updateDock(); dockClock = 0.2; }
 }
 
 // ---------------- modal / files ----------------
@@ -309,9 +381,10 @@ function help() {
     h('li', {}, 'Grades: with Laying grade on "Auto" new track (clicked or dragged onto an end) keeps the grade of the track it continues. Pick a grade (e.g. +2%) to climb, Level to level off, or a minus grade to go down – the track changes by at most 1% per piece, which gives a smooth vertical easement, then holds the new grade. Select a piece to see the heights at its ends A and B; you can type either one and the grade follows.'),
     h('li', {}, 'Control tab: place signals, passing sensors, home sensors, detection blocks, feeders and gaps on the track. Give each an address/pin; "Control table" lists them all as CSV for wiring, Arduino or JMRI.'),
     h('li', {}, 'Checks panel flags tight radii, steep grades, low clearance where tracks cross, overlaps, track off the board and open ends.'),
-    h('li', {}, '3D view: orbit with the mouse, run a test train to check that routes connect, try the cab ride and night mode.'),
+    h('li', {}, 'Trains: open 🚂 Trains, select a track and press Add train. Each train has a throttle (scale mph), forward/reverse and an emergency stop; it speeds up and slows down with momentum. Trains stop by themselves at red signals, bumpers, turnouts set against them and trains ahead, and signals change as trains pass. Derailments and collisions are shown where they happen.'),
+    h('li', {}, '3D view: orbit with the mouse (or one finger; pinch to zoom), ride in the cab of any train, try night mode.'),
     h('li', {}, 'Save writes a .json project you can open later or keep in GitHub. Work is also autosaved in this browser.'),
-  ), h('p', {}, 'Mouse: wheel = zoom, drag empty space / right-drag = pan.')));
+  ), h('p', {}, 'Mouse: wheel = zoom, drag empty space / right-drag = pan. Touch: pinch to zoom, drag empty space to pan, double-tap a turnout to throw it, long-press a board corner to delete it.')));
 }
 
 // ---------------- 3D ----------------
@@ -320,7 +393,6 @@ async function ensure3D() {
   try {
     v3d = await import('./view3d.js');
     v3d.init3D($('#view3d'));
-    v3d.onTrainEvent(showTrainEvent);
     window.hoApp.v3d = v3d;
   } catch (e) {
     console.error(e);
@@ -352,6 +424,7 @@ state.listeners.add((what) => {
   if (what === 'all' || what === 'levels') renderLevels();
   if (what === 'all') renderRules();
   renderBoardInfo();
+  if (what === 'all' && sim.trains.length) { clearTrains(); renderDock(); $('#trainMsg').className = 'hidden'; v3d?.setCab(null); }
   scheduleChecks();
   v3d?.markDirty();
   draw();
@@ -423,15 +496,41 @@ function wire() {
   $('#b3Top').onclick = () => v3d?.resetCamera(true);
   let nightOn = false;
   $('#b3Night').onclick = () => { nightOn = !nightOn; v3d?.setNight(nightOn); $('#b3Night').classList.toggle('on', nightOn); };
-  $('#b3Train').onclick = () => {
-    if (!v3d) return;
+  $('#b3Train').onclick = async () => {
     $('#trainMsg').className = 'hidden';
-    if (v3d.trainRunning()) { v3d.stopTrain(); $('#b3Train').textContent = '▶ Test train'; $('#b3Cab').classList.remove('on'); }
-    else if (v3d.startTrain()) { v3d.setSpeed(+$('#b3Speed').value); $('#b3Train').textContent = '■ Stop train'; }
+    if (sim.trains.length) { clearTrains(); v3d?.setCab(null); $('#b3Cab').classList.remove('on'); renderDock(); draw(); return; }
+    newTrain(40); openDock();
   };
-  let cabOn = false;
-  $('#b3Cab').onclick = () => { if (!v3d?.trainRunning()) return; cabOn = !cabOn; v3d.setCab(cabOn); $('#b3Cab').classList.toggle('on', cabOn); };
-  $('#b3Speed').oninput = (e) => v3d?.setSpeed(+e.target.value);
+  $('#b3Cab').onclick = () => {
+    if (!v3d || !sim.trains.length) return;
+    const on = !v3d.cabOn();
+    cabTrain = on ? (sim.trains.includes(cabTrain) ? cabTrain : sim.trains[0]) : null;
+    v3d.setCab(cabTrain); $('#b3Cab').classList.toggle('on', on); renderDock();
+  };
+  // small screens: the side panels slide in over the plan
+  const drawer = (side) => {
+    const cls = side === 'left' ? 'showLeft' : 'showRight';
+    const on = !document.body.classList.contains(cls);
+    document.body.classList.remove('showLeft', 'showRight');
+    document.body.classList.toggle(cls, on);
+    $('#scrim').classList.toggle('hidden', !on);
+  };
+  const closeDrawers = () => { document.body.classList.remove('showLeft', 'showRight'); $('#scrim').classList.add('hidden'); };
+  $('#bLeft').onclick = () => drawer('left');
+  $('#bRight').onclick = () => drawer('right');
+  $('#scrim').onclick = closeDrawers;
+  // after picking something to place on the plan, get the panel out of the way
+  $('#left').addEventListener('click', (e) => { if (e.target.closest('[data-place], #bDrawBoard, #bEditBoard') && innerWidth <= 900) closeDrawers(); });
+  // trains dock
+  for (const c of CONSISTS) $('#tdConsist').append(h('option', { value: c.id }, c.name));
+  $('#tTrains').onclick = () => openDock($('#trainDock').classList.contains('hidden'));
+  $('#tdClose').onclick = () => openDock(false);
+  $('#tdAdd').onclick = () => newTrain(0);
+  $('#tdClear').onclick = () => { clearTrains(); v3d?.setCab(null); $('#trainMsg').className = 'hidden'; renderDock(); draw(); };
+  $('#tdAuto').onchange = (e) => { sim.autoThrow = e.target.checked; };
+  $('#tdSidings').onclick = showSidings;
+  renderDock();
+  requestAnimationFrame(simLoop);
 
   window.addEventListener('keydown', (e) => {
     if (e.target.matches('input, select, textarea')) return;
@@ -560,7 +659,7 @@ function buildDemo() {
 }
 
 // ---------------- boot ----------------
-window.hoApp = { state, ed }; // handy for debugging from the console
+window.hoApp = { state, ed, trains: () => sim.trains, trackPose }; // handy for debugging from the console (and the browser test)
 initEditor($('#plan'));
 buildCatalogs();
 wire();

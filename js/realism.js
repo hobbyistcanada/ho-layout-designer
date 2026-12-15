@@ -564,10 +564,11 @@ function runFor(t, dist, ctx) {
     const here = posOf(I, c.pc.id, t.route, t.d);
     if (epi < 0) { // bumper or turntable stall end
       t.dir *= -1;
-      return ctx.geomOnly ? null : { kind: 'end', msg: c.pc.kind === 'bumper' ? 'Stopped at the bumper' : 'End of the line', at: here, id: c.pc.id };
+      return ctx.geomOnly && !ctx.probe ? null : { kind: 'end', msg: c.pc.kind === 'bumper' ? 'Stopped at the bumper' : 'End of the line', at: here, id: c.pc.id };
     }
     const link = c.links[epi];
     if (!link) {
+      if (ctx.probe) return { kind: 'open', msg: 'Track ends here (no bumper)', at: here, id: c.pc.id };
       if (ctx.geomOnly) return null;
       const e = c.eps[epi];
       let near = null;
@@ -589,6 +590,10 @@ function runFor(t, dist, ctx) {
     if (enteringLeg && ctx.autoAlign) { nc.pc.state = ref.route; enteringLeg = false; }
     t.pieceId = nc.pc.id; t.route = ref.route; t.dir = newDir;
     t.d = ref.end === 's' ? 0 : nc.g.routes[ref.route].len;
+    // trains in the test-run simulator keep a trail of the track they occupy (for the cars behind)
+    if (t.trail) t.trail.push({ id: t.pieceId, route: t.route, dir: t.dir, d: t.d });
+    // look-ahead probes stop at a turnout set against a trailing move and report it
+    if (ctx.probe && enteringLeg) return { kind: 'against', msg: `Turnout ${nc.pc.props?.name || ''} is set against the train`, at: here, id: nc.pc.id, route: ref.route };
     if (ctx.geomOnly) continue;
     if (enteringLeg) return { kind: 'derail', msg: `Ran through turnout ${nc.pc.props?.name || ''} set against the train – throw it before a trailing move`, at: here, id: nc.pc.id };
     if (Math.abs(slopeOut - slopeIn) > R.kinkDerail + 0.01) return { kind: 'derail', msg: `Uncoupled/derailed at a vertical kink: grade jumps ${Math.abs(slopeOut - slopeIn).toFixed(1)}% at one joint`, at: here, id: nc.pc.id };

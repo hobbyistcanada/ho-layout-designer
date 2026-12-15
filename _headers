@@ -1,0 +1,13 @@
+# Cloudflare Pages response headers (GitHub Pages ignores this file).
+# three.js is pinned to r170: cache it for a week. If you upgrade it, the week-long cache
+# means some visitors keep the old copy for up to 7 days.
+/vendor/*
+  Cache-Control: public, max-age=604800, stale-while-revalidate=86400
+# app code and pages: always check for a newer version (cheap 304s), so updates show at once
+/js/*
+  Cache-Control: public, max-age=0, must-revalidate
+/css/*
+  Cache-Control: public, max-age=0, must-revalidate
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
