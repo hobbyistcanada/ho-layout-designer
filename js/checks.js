@@ -1,7 +1,7 @@
 // Design-rule checks: radius, grade, vertical clearance, overlaps, board edge, open ends.
 import { state, getCache } from './model.js';
 import { pointInPoly, segIntersect } from './geometry.js';
-import { TRACK_BY_ID } from './catalog.js';
+import { TRACK_BY_ID, SCALE } from './catalog.js';
 import { realismIssues, neededHeadroom, settings as realSettings } from './realism.js';
 
 export function runChecks() {
@@ -104,7 +104,8 @@ export function billOfMaterials() {
     else if (pc.kind === 'curve') flexLen += (Math.abs(pc.params.angle) * Math.PI / 180) * pc.params.r;
     else inc(`Track: ${cat ? cat.name : pc.kind} (modified)`);
   }
-  if (flexLen > 0) inc(`Flex track 36" sections (total ${flexLen.toFixed(1)}" incl. 10% waste)`, Math.ceil((flexLen * 1.1) / 36));
+  const flexPiece = SCALE.id === 'N' ? 30 : 36; // N flex comes in 30" lengths (Atlas, Peco), HO in 36"
+  if (flexLen > 0) inc(`Flex track ${flexPiece}" sections (total ${flexLen.toFixed(1)}" incl. 10% waste)`, Math.ceil((flexLen * 1.1) / flexPiece));
   for (const d of P.devices) inc(`Device: ${d.name}`);
   for (const s of P.scenery) inc(`Scenery: ${s.name}`);
   const joiners = P.pieces.reduce((t, pc) => t + getCache().map.get(pc.id).eps.length, 0);

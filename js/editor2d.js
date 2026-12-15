@@ -1,6 +1,6 @@
 // 2D plan editor on a <canvas>: pan/zoom, track laying, snapping, board editing, placing items.
 import { state, getCache, begin, changed, invalidate, freeEndpoints, alignTo, slopeOut, nextGrade, pieceEndpoints, nearestTrack, routeSampleWorld, findItem, itemType, uid, emit } from './model.js';
-import { HO, DEVICE_BY_ID, SCENERY_BY_ID, TRACK_BY_ID, SPAN_SHAPES, buildGeometry } from './catalog.js';
+import { SCALE, DEVICE_BY_ID, SCENERY_BY_ID, sizedScenery, TRACK_BY_ID, SPAN_SHAPES, buildGeometry } from './catalog.js';
 import { DEG, dist, distToSeg, sampleRoute, toWorld, toLocal, routeLen } from './geometry.js';
 import { sim, vehiclePoses, liveAspect } from './trains.js';
 
@@ -117,7 +117,7 @@ function hitEndpoint(pt) {
   return best;
 }
 function hitPiece(pt) {
-  const n = nearestTrack(pt, Math.max(HO.ballastW / 2, (ed.touch ? 14 : 6) / ed.s));
+  const n = nearestTrack(pt, Math.max(SCALE.ballastW / 2, (ed.touch ? 14 : 6) / ed.s));
   return n ? n.pc : null;
 }
 
@@ -351,7 +351,7 @@ function placeItem(pt) {
     P.devices.push(d);
     state.selection = new Set([d.id]);
   } else {
-    const cat = SCENERY_BY_ID[ed.place.id];
+    const cat = sizedScenery(ed.place.id);
     const o = { id: uid('o'), type: cat.id, name: cat.name, shape: cat.shape, x: pt.x, y: pt.y, rot: 0, w: cat.w, d: cat.d, h: cat.h, roof: cat.roof || 'flat', color: cat.color, base: 0, props: { name: '' } };
     if (cat.style) o.style = cat.style;
     // bridges and trestles snap onto the nearest track: centred on it, aligned, at track height
@@ -375,7 +375,7 @@ function tiesFor(c) {
   if (tieCache.has(c)) return tieCache.get(c);
   const out = c.g.routes.map((r) => {
     const L = routeLen(r), pts = [];
-    const loc = sampleRoute(r, HO.planTieSpacing); // plan view: lighter tie pattern
+    const loc = sampleRoute(r, SCALE.planTieSpacing); // plan view: lighter tie pattern
     for (const p of loc) if (p.d <= L) pts.push(toWorld(c.pc, p));
     return pts;
   });
@@ -412,7 +412,7 @@ function drawTrains() {
   for (const t of sim.trains) {
     for (const v of vehiclePoses(t)) {
       const s = W2S(v);
-      const L = (v.len - 0.15) * ed.s, W = 1.47 * ed.s;
+      const L = (v.len - 0.15 * SCALE.f) * ed.s, W = 1.47 * SCALE.f * ed.s;
       ctx.save(); ctx.translate(s.x, s.y); ctx.rotate(-v.h * DEG);
       ctx.fillStyle = v.type === 'loco' ? darker(t.color) : t.color;
       ctx.strokeStyle = t.halted && t.halted.kind === 'derail' ? '#ff2a2a' : 'rgba(0,0,0,0.8)';
@@ -427,7 +427,7 @@ function drawTrains() {
     if (lead && ed.s > 2) {
       const s = W2S(lead);
       ctx.font = 'bold 11px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 3;
-      ctx.strokeText(t.name, s.x, s.y - 1.4 * ed.s - 4); ctx.fillText(t.name, s.x, s.y - 1.4 * ed.s - 4);
+      ctx.strokeText(t.name, s.x, s.y - 1.4 * SCALE.f * ed.s - 4); ctx.fillText(t.name, s.x, s.y - 1.4 * SCALE.f * ed.s - 4);
     }
     if (t.halted && t.halted.kind !== 'end' && t.halted.at) {
       const s = W2S(t.halted.at);
@@ -510,8 +510,8 @@ function drawPiece(c) {
   }
   // ballast
   if (!c.g.pit) c.samples.forEach((pts) => {
-    if (sel) { polyline(pts); ctx.strokeStyle = '#33e1ff'; ctx.lineWidth = (HO.ballastW + 0.6) * ed.s; ctx.stroke(); }
-    polyline(pts); ctx.strokeStyle = shade(col, pc.z); ctx.lineWidth = HO.ballastW * ed.s; ctx.stroke();
+    if (sel) { polyline(pts); ctx.strokeStyle = '#33e1ff'; ctx.lineWidth = (SCALE.ballastW + 0.6) * ed.s; ctx.stroke(); }
+    polyline(pts); ctx.strokeStyle = shade(col, pc.z); ctx.lineWidth = SCALE.ballastW * ed.s; ctx.stroke();
   });
   // ties
   if (ed.s > 5) {
@@ -519,7 +519,7 @@ function drawPiece(c) {
     const T = tiesFor(c);
     ctx.beginPath();
     T.forEach((pts) => pts.forEach((p) => {
-      const nx = -Math.sin(p.h * DEG) * HO.tieLen / 2, ny = Math.cos(p.h * DEG) * HO.tieLen / 2;
+      const nx = -Math.sin(p.h * DEG) * SCALE.tieLen / 2, ny = Math.cos(p.h * DEG) * SCALE.tieLen / 2;
       const a = W2S({ x: p.x + nx, y: p.y + ny }), b = W2S({ x: p.x - nx, y: p.y - ny });
       ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
     }));
@@ -531,8 +531,8 @@ function drawPiece(c) {
     const active = c.samples.length < 2 || ri === (pc.state || 0) || pc.kind === 'crossing' || pc.kind === 'turntable';
     ctx.strokeStyle = active ? '#d9d9d9' : 'rgba(200,200,200,0.35)';
     ctx.lineWidth = Math.max(1, 0.09 * ed.s);
-    polyline(c.samples[ri], HO.gauge / 2); ctx.stroke();
-    polyline(c.samples[ri], -HO.gauge / 2); ctx.stroke();
+    polyline(c.samples[ri], SCALE.gauge / 2); ctx.stroke();
+    polyline(c.samples[ri], -SCALE.gauge / 2); ctx.stroke();
   }
   // elevation label
   if (ed.showElev && (Math.abs(pc.z) > 0.01 || pc.grade) && (sel || pc.grade || ed.s > 14)) {
@@ -693,7 +693,7 @@ function drawOverlays() {
   if (ed.mode === 'place' && ed.place) {
     const s = W2S(ed.mouse);
     ctx.strokeStyle = '#ffd23b'; ctx.setLineDash([4, 3]); ctx.lineWidth = 1.5;
-    if (ed.place.kind === 'scenery') { const c = SCENERY_BY_ID[ed.place.id]; ctx.strokeRect(s.x - c.w * ed.s / 2, s.y - c.d * ed.s / 2, c.w * ed.s, c.d * ed.s); }
+    if (ed.place.kind === 'scenery') { const c = sizedScenery(ed.place.id); ctx.strokeRect(s.x - c.w * ed.s / 2, s.y - c.d * ed.s / 2, c.w * ed.s, c.d * ed.s); }
     else { ctx.beginPath(); ctx.arc(s.x, s.y, 8, 0, Math.PI * 2); ctx.stroke(); }
     ctx.setLineDash([]);
   }
