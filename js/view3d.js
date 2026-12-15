@@ -181,6 +181,7 @@ function buildBoard(B) {
   }
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(2000, 2000), tmat('concrete', '#8e8981', 30));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -t - 30; floor.receiveShadow = true;
+  floor.userData.noExport = true; // the room floor is not part of the layout
   root.add(floor);
 }
 
@@ -271,6 +272,7 @@ function buildTrack() {
 // (x along the item's width, y up from its base, z across = -local y).
 function itemGroup(o) {
   const g = new THREE.Group();
+  g.userData.itemId = o.id;
   g.position.copy(V(o.x, o.y, o.base || 0));
   g.rotation.y = (o.rot || 0) * DEG;
   root.add(g);
@@ -332,6 +334,7 @@ function buildTerrain(o) {
   g.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   const rockMap = detail.rock().clone(); rockMap.needsUpdate = true;
   const m = new THREE.Mesh(g, mat('#ffffff', { side: THREE.DoubleSide, vertexColors: true, map: rockMap, roughness: 0.95 })); // smooth shading: no faceted sawtooth
+  m.userData.itemId = o.id;
   m.castShadow = true; m.receiveShadow = true;
   root.add(m);
 }
@@ -458,6 +461,7 @@ function buildingDetail(o) {
 }
 
 function placeObj(m, o, y) {
+  m.userData.itemId = o.id;
   m.position.copy(V(o.x, o.y, (o.base || 0) + y));
   m.rotation.y = (o.rot || 0) * DEG;
   m.castShadow = true; m.receiveShadow = true;
@@ -740,4 +744,18 @@ export function lookAt(eye, target) {
   controls.update();
 }
 
+// The layout (no trains, no room floor) for 3D export. With ids, only the scenery items whose
+// ids are in the set (a building to 3D-print, say).
+export function sceneForExport(ids) {
+  if (dirty || !root.children.length) rebuild();
+  const g = new THREE.Group();
+  for (const o of root.children) {
+    if (o.userData.noExport) continue;
+    if (ids && !ids.has(o.userData.itemId)) continue;
+    g.add(o.clone());
+  }
+  return g;
+}
+
 export function snapshot3D() { return renderer.domElement.toDataURL('image/png'); }
+export { THREE };
