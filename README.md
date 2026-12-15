@@ -30,6 +30,7 @@ A free, browser-based planner for **HO scale (1:87.1)** model railroad layouts. 
 | **Siding lengths** | A table of every run between turnouts and every spur, with its usable length and how many 50 ft cars fit behind a locomotive (CSV export). |
 | **Reverse loops** | Finds track that turns trains back on themselves (balloon loops, wyes, crossovers back to the same line), which shorts the rails, and says where to add a reversing section. Insulated gaps in both rails on the loop turn the warning into a wiring note. |
 | **Touch & phones** | Pinch to zoom, drag to pan or move, tap to lay track, double-tap to throw a turnout, long-press to delete a board corner. On narrow screens the side panels slide in from ☰ and ⚙. |
+| **Download & print** | One **⬇ Download** button for everything: **print the plan** on one sheet (or save it as a PDF) with a 1 ft grid, names, addresses and rail heights. **Full-size 1:1 templates** with rails, ties and heights, tiled over Letter / A4 / Legal / Tabloid sheets (empty sheets left out, 1-inch check square, overlap guides), for the whole layout or the selected track. **Plan as SVG** at true size for Inkscape, LightBurn (laser-cut roadbed) or CAD. **3D model (.glb)** for Blender / SketchUp and **3D print file (.stl, mm)** of the whole layout or just the selected buildings. Project .json and parts / control / siding CSVs. |
 | **Parts list** | Counts of sectional pieces, flex track needed (with 10% waste), joiners, devices and scenery, exportable as CSV. |
 | **Files** | Autosaves in the browser. Save/Open `.json` projects you can keep in this repo. Export a PNG of the plan or the 3D view. Undo/redo (Ctrl+Z / Ctrl+Y). |
 
@@ -100,6 +101,7 @@ js/model.js         project state, track graph & connections, undo, autosave
 js/editor2d.js      canvas plan editor (snapping, laying, board editing)
 js/checks.js        design-rule checks, parts list, control table
 js/view3d.js        three.js scene, trains, live signals, cab ride
+js/exporters.js     print plan & 1:1 templates, SVG, GLB and STL export
 js/trains.js        test-run simulator: consists, throttle & momentum, reverse, train stop, signals, sidings
 js/main.js          panels, properties, files, keyboard, sample gallery
 js/samples.js       generated sample layouts (figure 8, spiral loop, helix)
